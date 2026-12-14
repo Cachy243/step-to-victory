@@ -61,6 +61,10 @@ function militaryHTML(G) {
     h += `<div class="row2"><select id="front-enemy">${opts.map(t => `<option value="${t}">${G.esc(cname(G, t))}${enemies.has(t) ? ' (war)' : ''}</option>`).join('')}</select><button class="bb" id="mk-front">Assign front line</button></div>
       <div class="note">Right-click a province on the map to move the selected divisions there.</div>`;
   } else h += `<div class="note">Click a division counter on the map (Shift+drag to box-select).</div>`;
+  // quick fronts for every enemy at war
+  const warEn = new Set(); for (const w of S.wars) { if (w.att.includes(tag)) w.def.forEach(t => warEn.add(t)); if (w.def.includes(tag)) w.att.forEach(t => warEn.add(t)); }
+  const idle = mine.filter(u => !u.front || !S.fronts[u.front]);
+  if (warEn.size) h += `<h4>Quick orders</h4><div class="lv">` + [...warEn].filter(t => S.countries[t]?.alive).map(t => `<button data-quick="${t}" ${idle.length ? '' : 'disabled title="No free divisions"'}>All free divisions (${idle.length}) → front vs ${G.esc(cname(G, t))}</button>`).join('') + `</div>`;
   // fronts
   const fronts = Object.values(S.fronts).filter(f => f.tag === tag);
   h += `<h4>Armies on front lines (${fronts.length})</h4>`;
@@ -91,6 +95,7 @@ function bindMilitary(G) {
   document.querySelectorAll('#mwin [data-air]').forEach(b => b.onclick = () => { const e = MIL.recruit(S, tag, b.dataset.air, prov, true, 5); if (e) flash(b, e); else { refreshMil(G); G.updateTop(); } });
   $('#mk-front') && ($('#mk-front').onclick = () => { const en = $('#front-enemy').value; if (!en) return; MIL.createFront(S, tag, [...sel], en); sel.clear(); G.labelsDirty = true; refreshMil(G); });
   document.querySelectorAll('#mwin [data-off]').forEach(b => b.onclick = () => { const f = S.fronts[b.dataset.off]; if (!f) return; if (!MIL.atWar(S, tag, f.enemy)) return flash(b, 'Not at war'); f.offensive = !f.offensive; refreshMil(G); });
+  document.querySelectorAll('#mwin [data-quick]').forEach(b => b.onclick = () => { const ids = Object.values(S.units).filter(u => u.tag === tag && (!u.front || !S.fronts[u.front]) && !MIL.UNITS[u.type].defensive).map(u => u.id); if (!ids.length) return flash(b, 'No free divisions'); MIL.createFront(S, tag, ids, b.dataset.quick); G.log(`${ids.length} divisions assigned to the front`); G.labelsDirty = true; refreshMil(G); });
   document.querySelectorAll('#mwin [data-gen]').forEach(b => b.onclick = () => { const e = MIL.hireGeneral(S, tag, +b.dataset.gen); if (e) flash(b, e); else { refreshMil(G); G.updateTop(); } });
   document.querySelectorAll('#mwin [data-obj]').forEach(b => b.onclick = () => { pickObjective = +b.dataset.obj; flash(b, 'Right-click a province'); });
   document.querySelectorAll('#mwin [data-selfront]').forEach(b => b.onclick = () => { sel.clear(); for (const id of S.fronts[b.dataset.selfront].units) sel.add(id); G.labelsDirty = true; refreshMil(G); });
