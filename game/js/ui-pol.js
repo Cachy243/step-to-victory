@@ -68,7 +68,7 @@ function politicsHTML(G) {
     for (const [k, L] of Object.entries(LAWS)) {
       if (L.cat !== cat) { cat = L.cat; h += `<h4>${cat} laws</h4>`; }
       const lv = C.laws[k];
-      h += `<div class="law"><div class="ln">${L.name} <small>${L.pp} PP per step</small></div><div class="lv">` + L.levels.map((l, i) => `<button data-law2="${k}" data-lv="${i}" class="${i === lv ? 'on' : ''}" ${Math.abs(i - lv) > 1 ? 'title="Change one step at a time"' : ''}>${l.n}</button>`).join('') + `</div><div class="ld">${modText(L.levels[lv].m) || 'No modifiers'}</div></div>`;
+      h += `<div class="law"><div class="ln">${L.name} <small>${L.pp} PP per step</small></div><div class="lv">` + L.levels.map((l, i) => `<button data-law2="${k}" data-lv="${i}" class="${i === lv ? 'on' : ''}" title="${G.esc(l.n + ': ' + (modText(l.m) || 'no bonuses or penalties') + (Math.abs(i - lv) > 1 ? ' (change one step at a time)' : ''))}">${l.n}</button>`).join('') + `</div>` + L.levels.map((l, i) => `<div class="ld lvl${i === lv ? ' cur' : ''}"><b>${l.n}:</b> ${modText(l.m) || 'no bonuses or penalties'}</div>`).join('') + `</div>`;
     }
   }
   if (tab === 'policies') {
