@@ -271,6 +271,9 @@ function onHours(h, from) {
     }
   }
   if (S.ownerDirty || newDay) { S.ownerDirty = false; refreshOwners(); }
+  const myWars = S.wars.filter(w => w.att.includes(G.player) || w.def.includes(G.player)).map(w => w.id).join(',');
+  if (myWars !== G.lastWars) { const newOnes = myWars.split(',').filter(x => x && !(G.lastWars || '').split(',').includes(x)); G.lastWars = myWars;
+    if (newOnes.length) { const w = S.wars.find(x => x.id == newOnes[0]); if (w && w.def.includes(G.player) && w.att[0] !== G.player) { setSpeed(0); G.log(`⚠ ${G.countries[w.att[0]].name} declared war on you! Game paused — assign your divisions to a front (Military).`, w.att[0]); } } }
   G.labelsDirty = true;
   if (newDay && S.pendingEvents?.length && $('#event').classList.contains('hidden')) showEvent();
   if (newDay) { updateTop(); refreshPanels(G); refreshMil(G); refreshPol(G); if (G.sel) selectProvince(G.sel, true); checkPlayerAlive(); }

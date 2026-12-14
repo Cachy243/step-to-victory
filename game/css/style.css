@@ -123,3 +123,4 @@ select{background:#2a2e36;color:#eee;border:1px solid #444a54;padding:4px 8px;fo
 .pol.shady{background:rgba(120,30,30,.15)}
 #event,#end{position:fixed;inset:0;background:rgba(8,10,14,.55);display:flex;align-items:center;justify-content:center;z-index:55}
 .evbox{max-width:460px}.evbox p{color:#cfcac0;margin:8px 0 14px;text-align:center}#event-opts{display:flex;flex-direction:column;gap:8px}
+.rt tr.me td{color:#f2e6c8;background:#2c2817}

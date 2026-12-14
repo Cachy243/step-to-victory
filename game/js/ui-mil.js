@@ -124,6 +124,12 @@ function diplomacyHTML(G) {
   } else h += `<div class="note">Click a foreign province, then “Diplomacy” in its panel, to act on that country.</div>`;
   const myAl = Object.entries(S.alliances).filter(([k, v]) => v.includes(tag));
   h += `<h4>Your alliances</h4>` + (myAl.length ? myAl.map(([k, v]) => `<div class="er"><span>${G.esc(k.startsWith('Pact') ? 'Defensive pact' : k)}</span><b>${v.filter(x => x !== tag).slice(0, 10).map(x => G.esc(cname(G, x))).join(', ')}${v.length > 11 ? '…' : ''}</b></div>`).join('') + `<div class="lv"><button id="leave-al">Leave all alliances</button></div>` : '<div class="note">None.</div>');
+  const rows = Object.keys(S.countries).filter(t => S.countries[t].alive).map(t => { const C2 = S.countries[t]; const inc = C2.last ? C2.last.income.tax + C2.last.income.market + C2.last.income.trade + C2.last.income.resources : 0; return { t, inc, pop: countryPop(S, t), pw: power(S, t), prov: ownedProvinces(S, t).length, stab: C2.stability }; });
+  const score = (r) => r.inc / 1e6 * 2 + r.pop / 2e6 + r.pw / 40 + r.stab / 10;
+  rows.sort((a, b) => score(b) - score(a));
+  const myRank = rows.findIndex(r => r.t === tag) + 1;
+  h += `<h4>World ranking (you: #${myRank})</h4><table class="rt"><thead><tr><th>#</th><th>Nation</th><th>Income</th><th>Pop.</th><th>Army</th><th>Prov.</th></tr></thead><tbody>` +
+    rows.slice(0, 12).map((r, i) => `<tr${r.t === tag ? ' class="me"' : ''}><td>${i + 1}</td><td>${G.esc(cname(G, r.t))}</td><td>$${G.fmt(r.inc)}</td><td>${G.fmt(r.pop)}</td><td>${Math.round(r.pw)}</td><td>${r.prov}</td></tr>`).join('') + `</tbody></table>`;
   h += `<h4>Options</h4><label class="diff"><span>Show AI personalities</span><input type="checkbox" id="show-ai" ${S.showAI ? 'checked' : ''}></label>`;
   return h;
 }
