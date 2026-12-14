@@ -96,17 +96,17 @@ export function initMilitary(S, meta) {
     const sorted = provs.sort((a, b) => b.pop - a.pop);
     for (let i = 0; i < n; i++) {
       const p = i < 2 ? S.provinces[cap] : sorted[i % Math.min(sorted.length, 8)];
-      const type = i % 5 === 3 && pop > 8e6 ? 'tank' : i % 7 === 5 && pop > 8e6 ? 'artillery' : 'infantry';
+      const type = 'infantry'; // every nation starts with infantry only (no tanks, artillery, ships or aircraft)
       addUnit(S, tag, type, p.id);
     }
-    if (pop > 5e6) addAir(S, tag, 'fighter', cap, Math.min(30, Math.round(pop / 2.5e6)));
+    if (false) addAir(S, tag, 'fighter', cap, Math.min(30, Math.round(pop / 2.5e6)));
     const NAVY = { GBR: { destroyer: 3, frigate: 6, submarine: 2 }, FRA: { destroyer: 2, frigate: 6, submarine: 2 }, ITA: { destroyer: 2, frigate: 6, submarine: 2 }, RUS: { destroyer: 2, frigate: 4, submarine: 3 },
       TUR: { frigate: 8, submarine: 3 }, ESP: { frigate: 5, submarine: 1 }, GRC: { frigate: 6, submarine: 2 }, DEU: { frigate: 5, submarine: 2 }, EGY: { frigate: 4, submarine: 2 }, DZA: { frigate: 3, submarine: 1 },
       NLD: { frigate: 4, submarine: 1 }, NOR: { frigate: 3, submarine: 2 }, SWE: { frigate: 3, submarine: 2 }, POL: { frigate: 1, submarine: 1 }, ISR: { frigate: 2, submarine: 2 }, PRT: { frigate: 3 }, DNK: { frigate: 3 }, UKR: { frigate: 1 } };
     const nv = NAVY[tag];
     if (nv) { let navyUp = 0; for (const k in nv) navyUp += SHIPS[k].upkeep * nv[k]; if (navyUp > tax * 0.15) { const f = tax * 0.15 / navyUp; for (const k in nv) nv[k] = Math.floor(nv[k] * f); } }
-    if (nv && Object.values(nv).some(x => x > 0)) { const port = [S.provinces[cap], ...sorted].find(p => (meta.provinces[p.id - 1].sea || []).length); if (port) { const f = addFleet(S, tag, 60000 + meta.provinces[port.id - 1].sea[0]); for (const k in nv) f.ships[k] = nv[k]; S.provinces[port.id].shipyard = true; } }
-    if (pop > 30e6) addAir(S, tag, 'attacker', cap, Math.round(pop / 4e6));
+    if (false && nv && Object.values(nv).some(x => x > 0)) { const port = [S.provinces[cap], ...sorted].find(p => (meta.provinces[p.id - 1].sea || []).length); if (port) { const f = addFleet(S, tag, 60000 + meta.provinces[port.id - 1].sea[0]); for (const k in nv) f.ships[k] = nv[k]; S.provinces[port.id].shipyard = true; } }
+    if (false) addAir(S, tag, 'attacker', cap, Math.round(pop / 4e6));
   }
 }
 export function addUnit(S, tag, type, prov) {
