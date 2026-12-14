@@ -181,7 +181,8 @@ export function drawUnits(G, c, toScreen) {
   const S = G.S; if (!S) return;
   const z = G.cam.zoom;
   const groups = {};
-  for (const u of Object.values(S.units)) { const k = u.prov + ':' + u.tag; (groups[k] = groups[k] || { prov: u.prov, tag: u.tag, us: [] }).us.push(u); }
+  const farOut = z < 0.38;
+  for (const u of Object.values(S.units)) { if (farOut && u.tag !== G.player && !MIL.atWar(S, G.player, u.tag)) continue; const k = u.prov + ':' + u.tag; (groups[k] = groups[k] || { prov: u.prov, tag: u.tag, us: [] }).us.push(u); }
   G._counters = [];
   // movement arrows for selected / player units
   c.lineWidth = 2;
@@ -226,7 +227,7 @@ export function drawUnits(G, c, toScreen) {
   }
   // fleets
   const fz = {};
-  for (const f of Object.values(S.fleets || {})) (fz[f.at] = fz[f.at] || []).push(f);
+  for (const f of Object.values(S.fleets || {})) { if (farOut && f.tag !== G.player && !MIL.atWar(S, G.player, f.tag)) continue; (fz[f.at] = fz[f.at] || []).push(f); }
   for (const z in fz) {
     const [qx, qy] = MIL.nodeXY(S, +z); const [px, py] = toScreen(qx, qy);
     if (px < -60 || py < -40 || px > innerWidth + 60 || py > innerHeight + 40) continue;
