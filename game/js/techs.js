@@ -34,11 +34,6 @@ export const BRANCHES = {
     T('po6', 'Social Programs', 5, 320, 60, { stability: 1.5 }),
     T('po7', 'Diplomatic Corps', 3, 350, 80, { justifyTime: -0.08 }),
   ] },
-  leadership: { name: 'Leadership', sub: 'political', techs: [
-    T('ld1', 'Strong Cabinet', 3, 250, 60, { ppGain: 0.12, stability: 1 }, 'More Political Power'),
-    T('ld2', 'Encourage Meritocracy', 2, 400, 100, { leaderCap: 1, stability: 1.5, ppGain: 0.05 }, 'Leader cap +1 per level, more stability'),
-    T('ld3', 'Automated Administrative Agency', 3, 600, 120, { leaderCap: 1, stability: 2, ppGain: 0.08 }, 'Leader cap +1 per level (12 at max), stability and Political Power'),
-  ] },
   infantry: { name: 'Infantry', techs: [
     T('in1', 'Infantry Weapons', 5, 150, 40, { infAtk: 0.06 }),
     T('in2', 'Body Armor', 5, 180, 45, { infDef: 0.06 }),
@@ -86,11 +81,12 @@ export const BRANCH_EFF = { research: 'researchEff', economy: 'ecoEff', politica
 export function levelCost(t, lvl) { return t.cost + t.inc * lvl; }      // cost of the next level (lvl = current level)
 export function capPerTick(t, lvl, eff) { return Math.round((30 + 10 * lvl) * (1 + eff)); } // max RP a tech can absorb each 5 days
 export function techLevel(C, id) { return (C.tech && C.tech[id]) || 0; }
+export const MILITARY_BRANCHES = new Set(['infantry', 'tank', 'support', 'naval', 'aerial']); // only military trees follow an order
 export function available(C, id) {
   const t = ALL_TECHS[id]; const lvl = techLevel(C, id); if (lvl >= t.max) return 'Max level';
   const br = BRANCHES[t.branch];
   if (br.sub && techLevel(C, BRANCHES[br.sub].techs[1].id) < 2) return `Requires ${BRANCHES[br.sub].techs[1].name} level 2`;
-  if (t.idx > 0) { const prev = br.techs[t.idx - 1]; const need = Math.min(2, prev.max); if (techLevel(C, prev.id) < need) return `Requires ${prev.name} level ${need}`; }
+  if (t.idx > 0 && MILITARY_BRANCHES.has(t.branch)) { const prev = br.techs[t.idx - 1]; const need = Math.min(2, prev.max); if (techLevel(C, prev.id) < need) return `Requires ${prev.name} level ${need}`; }
   return null;
 }
 export function techMods(C) {

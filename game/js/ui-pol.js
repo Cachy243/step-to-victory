@@ -119,7 +119,7 @@ function bindPolitics(G) {
 
 function techHTML(G) {
   const C = G.S.countries[G.player]; C.techQueue = C.techQueue || []; const tm = techMods(C);
-  let h = `<div class="er"><span>Research Power</span><b>${Math.floor(C.rp)}</b></div><div class="note">Every 5 days your Research Power is spent on the queue in order. Each technology can absorb a limited amount per 5 days (raised by Research Efficiency). Queue up to 6.</div>`;
+  let h = `<div class="er"><span>Research Power</span><b>${Math.floor(C.rp)}</b></div><div class="note">Every 5 days your Research Power is spent on the queue in order. Each technology can absorb a limited amount per 5 days (raised by Research Efficiency). Queue up to 6. Research, Economic and Political technologies can be researched in any order; military branches require the previous technology at level 2.</div>`;
   h += `<h4>Queue (${C.techQueue.length}/6)</h4>` + (C.techQueue.length ? C.techQueue.map((id, i) => { const t = ALL_TECHS[id], lv = techLevel(C, id), cost = levelCost(t, lv), p = (C.techProg?.[id] || 0); return `<div class="qi"><span>${t.name} → Lv ${lv + 1}</span><small><button class="mini" data-up="${i}">▲</button><button class="mini" data-rm="${i}">✕</button></small><div class="bar"><i style="width:${Math.round(p / cost * 100)}%"></i></div><small>${Math.floor(p)}/${cost} RP · max ${capPerTick(t, lv, tm.researchEff || 0)}/5d</small></div>`; }).join('') : '<div class="note">Empty — click a technology below.</div>');
   for (const [b, B] of Object.entries(BRANCHES)) {
     h += `<h4>${B.name}${B.sub ? ' (Political sub-branch)' : ''}</h4><div class="techs">`;
