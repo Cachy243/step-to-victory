@@ -262,7 +262,7 @@ export function dailyUpdate(S, meta) {
   if (S.day % 5 === 0) {
     updatePrices(S);
     const R = Math.random;
-    for (const tag in S.countries) if (S.countries[tag].alive) { computeTick(S, meta, tag); researchTick(S.countries[tag], S.logFn, tag === S.player); politicsTick(S, tag, R, S.logFn || (() => {})); }
+    for (const tag in S.countries) if (S.countries[tag].alive) { computeTick(S, meta, tag); if (tag === S.player && S.countries[tag].autoTrade) autoTrade(S, tag); researchTick(S.countries[tag], S.logFn, tag === S.player); politicsTick(S, tag, R, S.logFn || (() => {})); }
   }
   const d = new Date(S.time); if (d.getUTCMonth() === 0 && d.getUTCDate() === 1) newYear(S, Math.random);
 }
@@ -318,3 +318,41 @@ export function aiEconomy(S, meta, tag) {
 }
 
 export { ALL_RES, RAW, MADE };
+
+// ----- player helpers: Auto Trade and economy tips -----
+// sells what is left over and buys what the factories are missing (same rules the AI uses)
+export function autoTrade(S, tag) {
+  const C = S.countries[tag]; const L = C.last; if (!L) return;
+  const missing = {};
+  for (const f of Object.values(L.factoryStatus || {})) for (const [r, a] of Object.entries(f.missing || {})) missing[r] = (missing[r] || 0) + a;
+  for (const r of [...RAW, ...MADE]) {
+    const keep = RAW.includes(r) ? 30 : 80;
+    const cur = C.trade[r] || 0;
+    const net = (L.prod[r] || 0) - (L.cons[r] || 0) + (cur < 0 ? -cur : 0) - (cur > 0 ? cur : 0);
+    if (missing[r] > 0.05 && C.treasury > 0) { C.trade[r] = Math.round((Math.max(0, cur) + missing[r] + 0.1) * 10) / 10; continue; }
+    if (cur > 0 && (C.stock[r] || 0) > keep) { C.trade[r] = Math.max(0, Math.round((cur - Math.max(0, net)) * 10) / 10); continue; }
+    const extra = C.stock[r] > keep * 4 ? (C.stock[r] - keep * 4) * 0.1 : 0;
+    if (C.stock[r] > keep && (net > 0.5 || extra > 0)) C.trade[r] = -Math.round((Math.max(0, net) * 0.8 + extra) * 10) / 10;
+    else if (cur < 0 && net <= 0 && !extra) C.trade[r] = 0;
+  }
+  if (C.treasury < 0) for (const r in C.trade) if (C.trade[r] > 0) C.trade[r] = 0; // no imports while in debt
+}
+// short, plain advice for the Economy panel
+export function economyTips(S, tag) {
+  const C = S.countries[tag]; const L = C.last; const tips = []; if (!L) return tips;
+  const fm = (v) => '$' + (Math.abs(v) / 1e6).toFixed(1) + 'M';
+  if (L.balance < 0) {
+    const mil = L.expense.military || 0;
+    tips.push({ bad: true, t: `You are losing ${fm(L.balance)} every 5 days: ${C.econ.taxation < 3 ? 'raise Taxation, ' : ''}${mil > -L.balance ? 'disband some divisions or ships, ' : ''}lower spending laws${!C.autoTrade ? ' or turn on Auto Trade' : ''}.` });
+  }
+  if (C.treasury < 0) tips.push({ bad: true, t: 'Your treasury is in debt: stability drops and nothing new can be built until you are back above $0.' });
+  const minable = ownedProvinces(S, tag).filter(p => p.controller === tag && !p.mine && Object.keys(p.deposits).length && !C.queue.some(q => q.prov === p.id && q.kind === 'mine'));
+  if (minable.length) tips.push({ t: `${minable.length} province${minable.length > 1 ? 's have' : ' has'} natural resources without a mine (Construction → mine, $17.5M).` });
+  const short = Object.values(L.factoryStatus || {}).some(f => Object.values(f.missing || {}).some(a => a > 0.05));
+  if (short && !C.autoTrade) tips.push({ bad: true, t: 'Some factories are missing resources: turn on Auto Trade or buy them in Factory Supply.' });
+  if (!L.cgMet) tips.push({ t: 'Consumer Goods shortage: build a Consumer Goods factory or import them to gain +25% stability.' });
+  if (C.stability < 40) tips.push({ bad: true, t: `Stability is low (${Math.round(C.stability)}%): lower taxes, adopt stability policies or avoid war.` });
+  if (C.corruption > 5) tips.push({ t: `Corruption is ${C.corruption.toFixed(1)}%: raise the Anti-Corruption law.` });
+  if (!tips.length) tips.push({ good: true, t: 'Your economy is healthy. Keep building factories and mines.' });
+  return tips;
+}

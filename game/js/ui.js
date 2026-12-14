@@ -42,7 +42,11 @@ function economyHTML(G) {
   const S = G.S, C = S.countries[G.player];
   const L = C.last || SIM.computeTick(S, G.meta, G.player, true);
   const row = (k, v, cls = '') => `<div class="er ${cls}"><span>${k}</span><b>${v}</b></div>`;
-  let h = `<div class="cols"><div><h4>Income / 5 days</h4>` +
+  const inc = Object.values(L.income).reduce((a, b) => a + b, 0), exp = Object.values(L.expense).reduce((a, b) => a + b, 0);
+  let h = `<div class="ecosum"><div><span>Income</span><b class="pos">${money(G, inc)}</b></div><div><span>Expenses</span><b class="neg">${money(G, -exp)}</b></div><div><span>Balance</span><b class="${L.balance >= 0 ? 'pos' : 'neg'}">${money(G, L.balance)}</b></div></div><div class="ld" style="text-align:center">per 5 days · Treasury ${money(G, C.treasury)}</div>`;
+  h += SIM.economyTips(S, G.player).map(t => `<div class="tip ${t.bad ? 'bad' : t.good ? 'good' : ''}">${t.bad ? '⚠' : t.good ? '✔' : '💡'} ${G.esc(t.t)}</div>`).join('');
+  h += `<div class="lv"><button data-autotrade class="${C.autoTrade ? 'on' : ''}">Auto Trade: ${C.autoTrade ? 'ON' : 'OFF'}</button><button data-ecodet>${G.ecoDetails ? 'Hide details' : 'Show details'}</button></div><div class="ld">Auto Trade sells your surplus resources and buys what your factories are missing, every 5 days.</div>`;
+  let d = `<div class="cols"><div><h4>Income / 5 days</h4>` +
     row('Tax', money(G, L.income.tax)) + row('Resources', money(G, L.income.resources)) + row('Trade', money(G, L.income.trade)) + row('Internal Market', money(G, L.income.market)) + row('Puppets & Reparations', money(G, L.income.puppets || 0)) +
     `</div><div><h4>Expenses / 5 days</h4>` + row('Economic Laws', money(G, L.expense.laws)) + row('Trade Imports', money(G, L.expense.trade)) + row('Military Upkeep', money(G, L.expense.military)) + row('Buildings', money(G, L.expense.buildings)) + row('Tribute & Reparations', money(G, L.expense.tribute || 0)) +
     `</div></div>` + row('Balance', money(G, L.balance), L.balance >= 0 ? 'pos big' : 'neg big') +
@@ -50,6 +54,7 @@ function economyHTML(G) {
     row('Stability', `${Math.round(C.stability)}% <small>(goal ${Math.round(C.stabilityGoal ?? C.stability)}%)</small>`) +
     row('Corruption', C.corruption.toFixed(1) + '%') + row('Consumer Goods', L.cgMet ? '<span class="pos">Demand met (+25% stability)</span>' : `<span class="neg">Shortage (need ${n1(L.cgNeed)} / 5 days)</span>`) +
     row('Ideology', G.esc(C.ideology));
+  if (G.ecoDetails) h += d;
   const inv = (C.investments || []).filter(o => o.expires > S.day);
   h += `<h4>Investments (${inv.length})</h4>` + (inv.length ? inv.map(o => { const T = INVEST_TYPES.find(t => t.key === o.type); const why = canInvest(S, G.player, o); return `<div class="pol${o.shady ? ' shady' : ''}"><div><b>${investTypeName(o.type)}</b> in ${G.esc(G.prov[o.prov].name)} <small>by ${G.esc(o.company)}${o.shady ? ' · <span class="neg">shady deal: +corruption</span>' : ''} · expires in ${o.expires - S.day} days</small>
     <div class="ld">${T.kind === 'dev' ? 'City tier +1 · ' : T.kind === 'infra' ? 'Infrastructure +1 · ' : T.kind === 'mine' ? 'Builds a mine · ' : T.kind === 'factory' ? 'Builds a ' + o.sub + ' factory · ' : T.kind === 'airport' ? 'Builds an airport · ' : T.kind === 'shipyard' ? 'Builds a shipyard · ' : ''}${Object.entries(T.mod).map(([k, v]) => k.replace(/([A-Z])/g, ' $1').toLowerCase() + ' +' + (v * 100).toFixed(1).replace('.0', '') + '%').join(', ')} for ${T.days} days</div>
@@ -82,6 +87,8 @@ function lawText(key, lv) {
 function bindEconomy(G) {
   bindFactorySupply(G);
   const C = G.S.countries[G.player];
+  const at = document.querySelector('#win [data-autotrade]'); if (at) at.onclick = () => { C.autoTrade = !C.autoTrade; if (C.autoTrade) { SIM.autoTrade(G.S, G.player); G.log('Auto Trade turned on'); } refreshPanels(G); };
+  const ed = document.querySelector('#win [data-ecodet]'); if (ed) ed.onclick = () => { G.ecoDetails = !G.ecoDetails; refreshPanels(G); };
   document.querySelectorAll('#win [data-law]').forEach(b => b.onclick = () => { C.econ[b.dataset.law] = +b.dataset.lv; refreshPanels(G); G.updateTop(); });
   document.querySelectorAll('#win [data-inv]').forEach(b => b.onclick = () => { const e = acceptInvestment(G.S, G.player, +b.dataset.inv); if (e) flash(b, e); else { G.log('Investment approved'); refreshPanels(G); G.updateTop(); } });
   document.querySelectorAll('#win [data-invx]').forEach(b => b.onclick = () => { C.investments = C.investments.filter(o => o.id !== +b.dataset.invx); refreshPanels(G); });

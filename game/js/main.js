@@ -285,6 +285,7 @@ function onHours(h, from) {
       MIL.daily(S, G.log);
       AI.aiDaily(S, S.day, G.log);
       if (S.day % 5 === 0) factoryWarn(S);
+      if (S.day % 30 === 0) { const bad = SIM.economyTips(S, G.player).find(t => t.bad); if (bad && bad.t !== G.lastTip) G.log('💡 ' + bad.t, 'x'); G.lastTip = bad?.t; }
       for (const m of checkMissions(S, G.player)) { G.log(`🏆 Objective complete: ${m.name} (+${rewardText(m.reward)})`); G.objDirty = true; }
       if (S.day % 30 === 0) S.log = S.log.slice(-60);
     }
