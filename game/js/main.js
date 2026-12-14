@@ -6,6 +6,7 @@ import * as MIL from './military.js';
 import * as AI from './ai.js';
 import { initPolitics } from './politics.js';
 import { initPolUI, refreshPol } from './ui-pol.js';
+import { eventText, applyEvent } from './events.js';
 import { initMilUI, refreshMil, drawUnits, milLeftClick, milRightClick, boxSelect, openDiplomacy, counterAt } from './ui-mil.js';
 
 const $ = (s) => document.querySelector(s);
@@ -271,7 +272,16 @@ function onHours(h, from) {
   }
   if (S.ownerDirty || newDay) { S.ownerDirty = false; refreshOwners(); }
   G.labelsDirty = true;
+  if (newDay && S.pendingEvents?.length && $('#event').classList.contains('hidden')) showEvent();
   if (newDay) { updateTop(); refreshPanels(G); refreshMil(G); refreshPol(G); if (G.sel) selectProvince(G.sel, true); checkPlayerAlive(); }
+}
+function showEvent() {
+  const ev = G.S.pendingEvents[0]; if (!ev) return; const t = eventText(G.S, G, ev);
+  G.wasSpeed = G.speed; setSpeed(0);
+  $('#event-title').textContent = t.title; $('#event-text').textContent = t.text;
+  $('#event-opts').innerHTML = t.options.map((o, i) => `<button class="big ${i ? '' : 'primary'}" data-opt="${i}">${esc(o)}</button>`).join('');
+  $('#event').classList.remove('hidden');
+  document.querySelectorAll('#event-opts [data-opt]').forEach(b => b.onclick = () => { applyEvent(G.S, G.player, ev, +b.dataset.opt); G.S.pendingEvents.shift(); $('#event').classList.add('hidden'); updateTop(); if (G.S.pendingEvents.length) showEvent(); else if (G.wasSpeed) setSpeed(G.wasSpeed); });
 }
 function refreshOwners() {
   if (!G.S) return; let changed = false;
@@ -279,7 +289,18 @@ function refreshOwners() {
   applyMode(); updateTop(); refreshMil(G);
 }
 G.refreshOwners = refreshOwners;
-function checkPlayerAlive() { if (G.S && !G.S.countries[G.player].alive && !G.gameOver) { G.gameOver = true; setSpeed(0); G.log('Your nation has been defeated. Game over.'); } }
+function checkPlayerAlive() {
+  if (!G.S || G.gameOver) return; const C = G.S.countries[G.player];
+  const total = Object.values(G.S.provinces).length, mine = Object.values(G.S.provinces).filter(p => p.owner === G.player).length;
+  if (!C.alive || mine === 0) { G.gameOver = true; setSpeed(0); showEnd(false); }
+  else if (mine / total >= 0.6 && !G.wonShown) { G.wonShown = true; setSpeed(0); showEnd(true); }
+}
+function showEnd(won) {
+  const C = G.S.countries[G.player]; const d = new Date(G.time);
+  $('#end-title').textContent = won ? 'VICTORY' : 'DEFEAT';
+  $('#end-text').textContent = won ? `${G.countries[G.player].name} controls most of Europe and the Mediterranean (${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}). You can keep playing.` : `${G.countries[G.player].name} has fallen (${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}).`;
+  $('#end-cont').classList.toggle('hidden', !won); $('#end').classList.remove('hidden');
+}
 G.log = (msg, tag) => {
   if (G.S) G.S.log.push({ t: G.S.time, msg });
   const el = document.createElement('div'); el.className = 'toast' + (tag && tag !== G.player ? ' warn' : ''); el.textContent = msg;
@@ -310,7 +331,7 @@ $('#btn-play').onclick = () => {
   G.player = G.pickTag; $('#pick').classList.add('hidden'); $('#hud').classList.remove('hidden');
   G.S = SIM.newGame(G.meta, G.player, $('#difficulty').value); G.S.time = G.time; G.S.showAI = SETTINGS.showAI;
   MIL.initMilitary(G.S, G.meta); AI.initAI(G.S); G.S.peaceOffers = []; initPolitics(G.S, Math.random); G.S.logFn = G.log;
-  for (const tag in G.S.countries) SIM.computeTick(G.S, G.meta, tag, true);
+  for (const tag in G.S.countries) { const u = MIL.upkeep(G.S, tag); G.S.countries[tag].armyUpkeep = u.money; G.S.countries[tag].armyOil = u.oil; const r = SIM.computeTick(G.S, G.meta, tag, true); G.S.countries[tag].last = { ...r, stock: undefined, mods: undefined, ppGain: 1.8 }; }
   for (const tag in G.S.countries) { const u = MIL.upkeep(G.S, tag); G.S.countries[tag].armyUpkeep = u.money; G.S.countries[tag].armyOil = u.oil; }
   initEconUI(G); initMilUI(G); initPolUI(G); G.labelsDirty = true;
   const cap = G.prov[G.countries[G.player].capital]; G.cam.x = cap.x; G.cam.y = cap.y; G.cam.zoom = 0.75; clampCam();
@@ -344,6 +365,8 @@ $('#pause').onclick = () => setSpeed(G.speed ? 0 : (G.lastSpeed || 1));
 document.querySelectorAll('#speed i').forEach((el, i) => el.onclick = () => setSpeed(i + 1));
 function toggleEsc() { $('#escmenu').classList.toggle('hidden'); if (!$('#escmenu').classList.contains('hidden')) setSpeed(0); }
 $('#esc-resume').onclick = () => toggleEsc();
+$('#end-menu').onclick = () => location.reload();
+$('#end-cont').onclick = () => $('#end').classList.add('hidden');
 const showHelp = () => $('#help').classList.remove('hidden');
 $('#help-close').onclick = () => { $('#help').classList.add('hidden'); try { localStorage.setItem('stv_help_seen', '1'); } catch (e) { } };
 $('#esc-help').onclick = () => { toggleEsc(); showHelp(); };

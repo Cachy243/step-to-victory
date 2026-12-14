@@ -3,6 +3,7 @@ import { techMods, researchTick } from './techs.js';
 import { politicsMods, politicsTick, newYear } from './politics.js';
 import { formableMods } from './formables.js';
 import { genInvestments, localMod } from './investments.js';
+import { timedMods } from './events.js';
 import { RAW, MADE, ALL_RES, PRICE, BUY_MULT, IM, IM_RATE, FACTORIES, FACTORY_ORDER, BUILD, ECON_LAWS, DEPOSITS, START_TIER, IDEOLOGY, DEFAULT_IDEOLOGY } from './data.js';
 
 // deterministic RNG
@@ -75,6 +76,7 @@ export function countryMods(S, tag, stockAfter) {
   for (const x in tm) m[x] = (m[x] || 0) + tm[x];
   const pm = politicsMods(C); for (const x in pm) m[x] = (m[x] || 0) + pm[x];
   const fm = formableMods(C); for (const x in fm) m[x] = (m[x] || 0) + fm[x];
+  const em = timedMods(S, C); for (const x in em) m[x] = (m[x] || 0) + em[x];
   return m;
 }
 

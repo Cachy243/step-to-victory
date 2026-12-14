@@ -4,6 +4,7 @@ import { aiResearch } from './techs.js';
 import { aiPolitics } from './politics.js';
 import { aiForm } from './formables.js';
 import { acceptInvestment, canInvest } from './investments.js';
+import { rollEvent, applyEvent, EVENTS } from './events.js';
 import { hireGeneral, SHIPS, recruitShip, orderFleet, isSeaId, findPath, UNITS, AIR, atWar, allies, startJustify, declareWar, endWar, createFront, borderProvinces, recruit, recruitCost } from './military.js';
 
 export const PERSONALITIES = {
@@ -50,6 +51,13 @@ function enemies(S, tag) { const out = new Set(); for (const w of S.wars) { if (
 
 // runs once per in-game day for a few countries (staggered)
 export function aiDaily(S, day, log) {
+  // national events (about one every ~80 days per country)
+  for (const tag in S.countries) {
+    const C = S.countries[tag]; if (!C.alive || Math.random() > 1 / 80) continue;
+    const ev = rollEvent(S, tag, Math.random); if (!ev) continue;
+    if (tag === S.player) { S.pendingEvents = S.pendingEvents || []; if (S.pendingEvents.length < 3) S.pendingEvents.push(ev); }
+    else { const E = EVENTS.find(e => e.key === ev.key); applyEvent(S, tag, ev, Math.floor(Math.random() * E.options.length)); }
+  }
   for (const tag in S.countries) {
     const C = S.countries[tag]; if (!C.alive || tag === S.player || !C.ai) continue;
     if ((day + C.ai.next) % 5 !== 0) continue;
