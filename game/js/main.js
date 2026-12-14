@@ -331,7 +331,7 @@ function showMenu() {
   $('#menu').classList.remove('hidden');
   $('#ver').textContent = 'v' + VERSION;
   $('#btn-load').disabled = !hasSave();
-  G.cam.zoom = 0.28; G.cam.x = 1650; G.cam.y = 1850; clampCam();
+  G.cam.zoom = Math.max(innerWidth / G.meta.width, innerHeight / G.meta.height) * 1.04; G.cam.x = G.meta.width / 2; G.cam.y = 1850; clampCam();
 }
 $('#btn-new').onclick = () => {
   $('#menu').classList.add('hidden'); $('#pick').classList.remove('hidden');

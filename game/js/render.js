@@ -13,7 +13,7 @@ vec4 fill(float id){ float i = id; return texelFetch(uFill, ivec2(int(mod(i,64.)
 void main(){
   vec2 s = vec2(gl_FragCoord.x, uView.y - gl_FragCoord.y);
   vec2 m = (s - uView*.5) / uZoom + uCenter;
-  if (m.x < 0. || m.y < 0. || m.x > uMap.x || m.y > uMap.y) { o = vec4(.07,.09,.12,1.); return; }
+  if (m.x < 0. || m.y < 0. || m.x > uMap.x || m.y > uMap.y) { vec2 e = max(vec2(0.), max(-m, m - uMap)); float fd = clamp(length(e) / 900., 0., 1.); o = vec4(mix(vec3(.36,.53,.71)*.93, vec3(.2,.29,.40), fd), 1.); return; }
   float id = pid(m);
   vec3 rel = texture(uRelief, m / uMap).rgb;
   float shade = rel.r;
