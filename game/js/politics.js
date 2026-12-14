@@ -22,11 +22,11 @@ export const LAWS = {
     { n: 'High', m: { loyalLeaders: 0.125, leaderXp: -0.12, ppGain: -0.05, taxIncome: -0.02, ideologyPower: 0.05 } },
     { n: 'Maximum', m: { loyalLeaders: 0.25, leaderXp: -0.25, ppGain: -0.10, taxIncome: -0.05, ideologyPower: 0.10 } }], 2, 40),
   press: L('Press Regulation', 'Social', [
-    { n: 'Free Press', m: { taxIncome: 0.06, corruption: -0.04, integration: 0.10, unrest: -0.10 } },
-    { n: 'Laxed', m: { taxIncome: 0.03, corruption: -0.02, integration: 0.05, unrest: -0.05 } },
+    { n: 'Free Press', m: { ppGain: -0.05, taxIncome: 0.06, corruption: -0.04, integration: 0.10, unrest: -0.10 } },
+    { n: 'Laxed', m: { ppGain: -0.02, taxIncome: 0.03, corruption: -0.02, integration: 0.05, unrest: -0.05 } },
     { n: 'Mixed', m: {} },
-    { n: 'State Focus', m: { stability: 3, weGain: -0.01, taxIncome: -0.03, integration: -0.05 } },
-    { n: 'Propaganda Only', m: { stability: 6, weGain: -0.025, taxIncome: -0.06, integration: -0.10 } }], 2, 35),
+    { n: 'State Focus', m: { ppGain: 0.10, stability: 3, weGain: -0.01, taxIncome: -0.03, integration: -0.05 } },
+    { n: 'Propaganda Only', m: { ppGain: 0.20, stability: 6, weGain: -0.025, taxIncome: -0.06, integration: -0.10 } }], 2, 35),
   firearms: L('Firearm Regulation', 'Social', [
     { n: 'No Restrictions', m: { taxIncome: 0.04, cityResistance: 0.25, stability: -4, unrest: -0.10 } },
     { n: 'Reduced', m: { taxIncome: 0.02, cityResistance: 0.12, stability: -2, unrest: -0.05 } },
@@ -243,10 +243,28 @@ function aiIdeology(S, C, R, personality) {
   else if (PARENT[goal] === C.ideology) next = goal;
   else next = IDEO_PATH[C.ideology].includes('Non-Aligned') ? 'Non-Aligned' : PARENT[C.ideology];
   if (!next || !IDEO_PATH[C.ideology].includes(next)) return false;
-  const cost = Math.round(ideologyCost(next) * 0.5); // AI political machinery: cheaper so the world evolves
+  const cost = ideologyCost(next);
+  if (C.pp < cost + 20 && !C.projDone?.centralize && !C.project && C.treasury > PROJECTS.centralize.money + 15e6) startProject(S, C, 'centralize');
   if (C.stability < 25) return false;
   if (C.pp < cost + 20) return true;
   C.pp -= cost; C.ideology = next; C.ai.ideoDay = S.day + 60 + Math.floor(R() * 120);
   if (S.logFn && C.tag !== S.player) S.logFn(`${C.tag} adopted ${next}`, C.tag);
   return false;
+}
+
+// one-time national projects
+export const PROJECTS = {
+  centralize: { name: 'Centralize The Political Elite', money: 25e6, days: 120, desc: 'Gain 250 Political Power when completed. One use per game.', done: (C) => { C.pp = Math.min(1000, C.pp + 250); } },
+};
+export function canProject(S, C, key) {
+  const P = PROJECTS[key]; if (C.projDone?.[key]) return 'Already completed';
+  if (C.project) return 'Another project is in progress';
+  if (C.treasury < P.money) return `Needs $${Math.round(P.money / 1e6)}M`;
+  return null;
+}
+export function startProject(S, C, key) { if (canProject(S, C, key)) return false; C.treasury -= PROJECTS[key].money; C.project = { key, days: PROJECTS[key].days }; return true; }
+export function projectDaily(S, C, log) {
+  if (!C.project) return; if (--C.project.days > 0) return;
+  const P = PROJECTS[C.project.key]; P.done(C); C.projDone = { ...(C.projDone || {}), [C.project.key]: true };
+  if (log && C.tag === S.player) log(`Project completed: ${P.name}`); C.project = null;
 }

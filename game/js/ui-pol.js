@@ -1,7 +1,7 @@
 // Step to Victory - politics & technology panels
 import { BRANCHES, ALL_TECHS, techLevel, available, levelCost, capPerTick, techMods } from './techs.js';
 import { FORMABLES, formableProgress, canForm, form } from './formables.js';
-import { IDEOLOGIES, IDEO_PATH, ideologyCost, LAWS, POLICIES, LEADERS, leaderMods, canPolicy, rollCandidates, leaderCap, LEVEL_XP } from './politics.js';
+import { PROJECTS, canProject, startProject, IDEOLOGIES, IDEO_PATH, ideologyCost, LAWS, POLICIES, LEADERS, leaderMods, canPolicy, rollCandidates, leaderCap, LEVEL_XP } from './politics.js';
 
 const $ = (s) => document.querySelector(s);
 let open = null, tab = 'laws';
@@ -55,6 +55,8 @@ function politicsHTML(G) {
     const I = IDEOLOGIES[C.ideology];
     h += `<h4>Current: ${G.esc(C.ideology)}</h4><div class="ld">${modText(I.mods) || 'No modifiers'}</div><h4>Change ideology</h4>`;
     for (const to of IDEO_PATH[C.ideology]) h += `<div class="front"><b>${to}</b> <small>${ideologyCost(to)} PP</small><div class="ld">${modText(IDEOLOGIES[to].mods) || 'No modifiers'}</div><div class="lv"><button data-ideo="${to}">Adopt ${to}</button></div></div>`;
+    h += `<h4>Projects</h4>` + Object.entries(PROJECTS).map(([k, P]) => { const run = C.project?.key === k; const done = C.projDone?.[k]; const why = canProject(G.S, C, k);
+      return `<div class="pol ${done ? 'act' : ''}"><div><b>${P.name}</b> <small>$${Math.round(P.money / 1e6)}M · ${P.days} days</small><div class="ld">${P.desc}</div>${run ? `<div class="bar"><i style="width:${Math.round(100 * (1 - C.project.days / P.days))}%"></i></div><div class="ld">${C.project.days} days left</div>` : ''}</div>${done ? '<b>Completed</b>' : run ? '' : `<button class="bb" data-proj="${k}" ${why ? `disabled title="${G.esc(why)}"` : ''}>Start project</button>`}</div>`; }).join('');
     h += `<div class="note">Ideologies follow a path: Non-Aligned → Socialism → Communism, Non-Aligned → Liberalism → Democracy, Non-Aligned → Nationalism → Fascism.</div>`;
   }
   if (tab === 'formables') {
@@ -95,6 +97,7 @@ function bindPolitics(G) {
   const S = G.S, C = S.countries[G.player];
   document.querySelectorAll('#pwin [data-tab]').forEach(b => b.onclick = () => { tab = b.dataset.tab; refreshPol(G); });
   document.querySelectorAll('#pwin [data-form]').forEach(b => b.onclick = () => { const e = form(S, G.player, b.dataset.form, G.countries); if (e) return flash(b, e); G.log(`You formed the ${FORMABLES[b.dataset.form].name}!`); G.refreshOwners(); refreshPol(G); });
+  document.querySelectorAll('#pwin [data-proj]').forEach(b => b.onclick = () => { if (startProject(G.S, C, b.dataset.proj)) { G.log(`Started project: ${PROJECTS[b.dataset.proj].name}`); refreshPol(G); G.updateTop(); } });
   document.querySelectorAll('#pwin [data-ideo]').forEach(b => b.onclick = () => { const to = b.dataset.ideo, cost = ideologyCost(to); if (C.pp < cost) return flash(b, `Needs ${cost} PP`); C.pp -= cost; C.ideology = to; G.log(`Your nation adopted ${to}`); refreshPol(G); G.updateTop(); });
   document.querySelectorAll('#pwin [data-law2]').forEach(b => b.onclick = () => {
     const k = b.dataset.law2, to = +b.dataset.lv, L = LAWS[k], cur = C.laws[k]; if (to === cur) return;

@@ -1,6 +1,6 @@
 // Step to Victory - simulation (economy, construction, national values). Runs every in-game day; economy ticks every 5 days.
 import { techMods, researchTick } from './techs.js';
-import { politicsMods, politicsTick, newYear } from './politics.js';
+import { politicsMods, politicsTick, newYear, projectDaily } from './politics.js';
 import { formableMods } from './formables.js';
 import { genInvestments, localMod } from './investments.js';
 import { timedMods } from './events.js';
@@ -48,6 +48,7 @@ export function newGame(meta, playerTag, difficulty) {
   return S;
 }
 
+export const SUB_PENALTY = [0, 0.05, 0.10, 0.20]; // Resource Subsidization: less tax and factory output
 export function ownedProvinces(S, tag) { const out = []; for (const id in S.provinces) if (S.provinces[id].owner === tag) out.push(S.provinces[id]); return out; }
 export function countryPop(S, tag) { let p = 0; for (const id in S.provinces) if (S.provinces[id].owner === tag) p += S.provinces[id].pop; return p; }
 const CONSC = [{ name: 'Disarmed', rate: 0.01, tax: 0.05 }, { name: 'Volunteer', rate: 0.02, tax: 0 }, { name: 'Limited', rate: 0.04, tax: -0.05 }, { name: 'Extensive', rate: 0.08, tax: -0.15, war: true }, { name: 'Required', rate: 0.14, tax: -0.3, war: true }];
@@ -86,6 +87,8 @@ export function computeTick(S, meta, tag, dry = false) {
   const mods = countryMods(S, tag); C._mods = mods; C.milMods = mods;
   if (C.stability < 30) { mods.taxIncome -= 0.2; mods.factoryOutput -= 0.25; mods.ppGain = (mods.ppGain || 0) - 0.25; }   // strikes and protests
   if (C.stability < 15) { mods.resourceOutput -= 0.3; mods.manpowerIncrease = (mods.manpowerIncrease || 0) - 0.5; }
+  if (C.econ.subsidization && (C.ideology === 'Liberalism' || C.ideology === 'Democracy')) C.econ.subsidization = 0;
+  { const pen = SUB_PENALTY[C.econ.subsidization] || 0; mods.taxIncome -= pen; mods.factoryOutput -= pen; }
   const taxLaw = ECON_LAWS.taxation.mods[C.econ.taxation];
   const facLaw = ECON_LAWS.factory.mods[C.econ.factory];
   const stock = { ...C.stock };
@@ -252,6 +255,7 @@ export function dailyUpdate(S, meta) {
     for (const q of C.queue) q.days--;
     const done = C.queue.filter(q => q.days <= 0); C.queue = C.queue.filter(q => q.days > 0);
     for (const q of done) finishBuild(S, tag, q);
+    projectDaily(S, C, S.logFn);
   }
   if (S.day % 5 === 0) {
     updatePrices(S);
@@ -284,6 +288,7 @@ export function aiEconomy(S, meta, tag) {
     const extra = C.stock[r] > keep * 4 ? (C.stock[r] - keep * 4) * 0.1 : 0;
     if (C.stock[r] > keep && (net > 0.5 || extra > 0)) C.trade[r] = -Math.round((Math.max(0, net) * 0.8 + extra) * 10) / 10; else if (C.trade[r] < 0 && net <= 0) C.trade[r] = 0;
   }
+  { const center = C.ideology === 'Liberalism' || C.ideology === 'Democracy'; const raw = RAW.reduce((a, r) => a + (L.prod[r] || 0), 0); const want = center ? 0 : raw > 30 ? 2 : raw > 12 ? 1 : 0; if (C.econ.subsidization !== want && tag !== S.player) C.econ.subsidization = want; }
   if (L.balance < 0 && C.econ.taxation < 3 && C.stability > 55) C.econ.taxation++;
   if (L.balance > 0 && C.stability < 40 && C.econ.taxation > 1) C.econ.taxation--;
   const reserve = Math.max(5e6, L.income.tax * 3);
