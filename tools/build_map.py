@@ -369,6 +369,16 @@ for a, b in ((ids[:, :-1], ids[:, 1:]), (ids[:-1, :], ids[1:, :])):
         elif 0 < x <= N and 0 < y <= N: adj[x].add(y); adj[y].add(x)
         elif 0 < x <= N and SEA0 < y < 65535: coast.add(x); psea[x].add(y - SEA0)
         elif SEA0 < x < 65535 and SEA0 < y < 65535: zadj[x - SEA0].add(y - SEA0); zadj[y - SEA0].add(x - SEA0)
+# river borders: province pairs whose shared border lies on a major river
+rivpair = collections.Counter()
+rm = rmask > 100
+for a, b, ra, rb in ((ids[:, :-1], ids[:, 1:], rm[:, :-1], rm[:, 1:]), (ids[:-1, :], ids[1:, :], rm[:-1, :], rm[1:, :])):
+    m = (a != b) & (ra | rb) & (a > 0) & (a <= N) & (b > 0) & (b <= N)
+    for x, y in zip(np.minimum(a[m], b[m]).tolist(), np.maximum(a[m], b[m]).tolist()): rivpair[(x, y)] += 1
+riv = collections.defaultdict(set)
+for (x, y), c in rivpair.items():
+    if c >= 6: riv[x].add(y); riv[y].add(x)
+print('river borders', sum(len(v) for v in riv.values()) // 2)
 # straits / short sea links
 STRAITS = [((-5.6, 35.9), (-5.6, 36.1)), ((28.98, 41.0), (29.03, 41.05)), ((26.4, 40.1), (26.7, 40.3)), ((15.6, 38.2), (15.65, 38.3)),
            ((12.6, 55.6), (12.7, 56.0)), ((10.9, 55.3), (10.2, 55.3)), ((1.4, 51.0), (1.7, 50.9))]
@@ -432,7 +442,7 @@ for i, p in enumerate(provinces):
         if best: cx, cy = best['x'], best['y']
         else:
             rp = p['geom'].representative_point(); cx, cy = proj(rp.x, rp.y)
-    out_p.append({'sea': sorted(psea[pid]), 'id': pid, 'name': p['name'], 'tag': tag, 'x': round(cx, 1), 'y': round(cy, 1), 'area': int(area), 'pop': pop,
+    out_p.append({'riv': sorted(riv[pid]), 'sea': sorted(psea[pid]), 'id': pid, 'name': p['name'], 'tag': tag, 'x': round(cx, 1), 'y': round(cy, 1), 'area': int(area), 'pop': pop,
                   'terrain': terrain, 'coastal': pid in coast, 'adj': sorted(adj[pid]),
                   'city': best['name'] if best else p['name'].split(' (')[0], 'cityPop': int(best['pop']) if best else 0,
                   'cx': best['x'] if best else round(cx, 1), 'cy': best['y'] if best else round(cy, 1)})

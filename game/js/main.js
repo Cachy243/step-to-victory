@@ -158,7 +158,8 @@ function setHover(id, sx, sy) {
   if (G.r.hover !== id) { G.r.hover = id; G.r.dirty = true; }
   const p = G.prov[id], c = G.countries[G.owner[id]];
   let extra = '';
-  if (G.S) { const P = G.S.provinces[id]; if (P.controller !== P.owner) extra += `<span class="neg">Occupied by ${esc(G.countries[P.controller].name)}</span>`; const dep = Object.keys(P.deposits); if (dep.length) extra += `<span>Resources: ${dep.join(', ')}</span>`; const b = G.S.battles[id]; if (b) extra += `<span class="neg">⚔ Battle in progress</span>`; }
+  if (G.S) { const P = G.S.provinces[id]; if (P.controller !== P.owner) extra += `<span class="neg">Occupied by ${esc(G.countries[P.controller].name)}</span>`; const dep = Object.keys(P.deposits); if (dep.length) extra += `<span>Resources: ${dep.join(', ')}</span>`; const b = G.S.battles[id]; if (b) extra += `<span class="neg">⚔ Battle in progress${b.river ? ' (river crossing)' : ''}${b.amph ? ' (naval landing)' : ''}</span>`; }
+  if (p.riv && p.riv.length) extra += `<span>River borders: ${p.riv.map(r => esc(G.prov[r].name)).slice(0, 3).join(', ')}</span>`;
   tip.innerHTML = `<b>${esc(p.name)}</b><span>${esc(c.name)}</span><span>${cap(p.terrain)} · Pop ${fmt(G.S ? G.S.provinces[id].pop : p.pop)}</span>${extra}`;
   tip.style.left = (sx + 16) + 'px'; tip.style.top = (sy + 14) + 'px'; tip.classList.remove('hidden');
 }

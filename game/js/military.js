@@ -333,7 +333,8 @@ export function battleStep(S, b, log) {
   const flank = 1 + 0.1 * (dirs - 1);
   const cas = airSupport(S, A[0].tag, prov, defTag);
   const casD = airSupport(S, defTag, prov, A[0].tag);
-  const river = (b.river ? 0.75 : 1) * (b.amph && A.some(u => isSeaId(u.prov)) ? 0.5 : 1);
+  const mmA = S.countries[A[0].tag].milMods || {};
+  const river = (b.river ? Math.min(1, 0.75 + (mmA.river || 0)) : 1) * (b.amph && A.some(u => isSeaId(u.prov)) ? 0.5 : 1);
   let bomb = 0; for (const z of (S.meta.provinces[prov - 1].sea || [])) for (const f of Object.values(S.fleets)) if (f.at === 60000 + z && f.tag === A[0].tag) for (const k in f.ships) bomb += (SHIPS[k].bombard || 0) * f.ships[k];
   sa.soft *= 1 + Math.min(0.3, bomb); sa.hard *= 1 + Math.min(0.3, bomb);
   sa.soft *= flank * river * (1 + cas); sa.hard *= flank * river * (1 + cas);
@@ -420,6 +421,7 @@ export function hourly(S, log) {
       if (UNITS[u.type].defensive) { u.path = []; continue; }
       const b = S.battles[next] || (S.battles[next] = { prov: next, att: [], start: S.time, hours: 0, river: false, amph: false });
       if (isSeaId(u.prov)) b.amph = true;
+      if ((S.meta.provinces[next - 1].riv || []).includes(u.prov)) b.river = true;
       if (!b.att.includes(u.id)) b.att.push(u.id); u.battle = next; u.ent = 0; continue;
     }
     u.prog += 1;
