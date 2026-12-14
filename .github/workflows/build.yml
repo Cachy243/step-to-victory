@@ -1,0 +1,74 @@
+name: Build Step to Victory
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  map:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install tools
+        run: pip install numpy pillow shapely pycairo
+      - name: Download map sources (Natural Earth, public domain)
+        run: |
+          mkdir -p ne relief
+          for f in ne_10m_admin_1_states_provinces ne_10m_admin_0_countries ne_10m_populated_places_simple ne_10m_rivers_lake_centerlines ne_10m_lakes; do
+            curl -sSL -o ne/$f.geojson https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/$f.geojson
+          done
+          mv ne/ne_10m_admin_1_states_provinces.geojson ne/admin1.geojson
+          pip download basemap-data==2.0.0 --no-deps -d bd
+          python -c "import zipfile,glob; z=zipfile.ZipFile(glob.glob('bd/*.whl')[0]); [open('relief/'+n,'wb').write(z.read('mpl_toolkits/basemap_data/'+n)) for n in ('shadedrelief.jpg','etopo1.jpg')]"
+      - name: Build map
+        run: python tools/build_map.py ne relief game/data
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mapdata
+          path: game/data
+
+  exe:
+    needs: map
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: mapdata
+          path: game/data
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Version
+        shell: bash
+        run: |
+          V="0.1.${{ github.run_number }}"
+          echo "V=$V" >> $GITHUB_ENV
+          echo "window.STV_VERSION = '$V';" > game/version.js
+          echo "$V" > game/version.txt
+      - name: Install
+        run: pip install pywebview pyinstaller
+      - name: Build exe
+        run: pyinstaller --noconfirm --onefile --windowed --name StepToVictory --add-data "game;game" launcher/app.py
+      - name: Package
+        shell: pwsh
+        run: |
+          Compress-Archive -Path game/* -DestinationPath game.zip
+          "Step to Victory $env:V`r`n`r`nDouble-click StepToVictory.exe to play.`r`nThe game updates itself automatically when a new version is released.`r`n" | Out-File -Encoding utf8 LEEME.txt
+          Compress-Archive -Path dist/StepToVictory.exe,LEEME.txt -DestinationPath StepToVictory-windows.zip
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ env.V }}
+          name: Step to Victory v${{ env.V }}
+          make_latest: true
+          files: |
+            dist/StepToVictory.exe
+            game.zip
+            StepToVictory-windows.zip

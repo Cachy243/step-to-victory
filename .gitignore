@@ -1,0 +1,5 @@
+game/data/
+dist/
+build/
+__pycache__/
+*.spec

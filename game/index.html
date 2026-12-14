@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Step to Victory</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="css/style.css">
+<script src="version.js"></script>
+</head>
+<body>
+<canvas id="map"></canvas>
+<canvas id="labels"></canvas>
+
+<div id="loading"><div class="logo">STEP TO VICTORY</div><div id="loading-text">Loading…</div></div>
+
+<div id="menu" class="hidden">
+  <div class="menu-box">
+    <div class="logo">STEP TO VICTORY</div>
+    <div class="sub">Europe &amp; the Mediterranean · 2019</div>
+    <button id="btn-new" class="big">New Game</button>
+    <button class="big" disabled title="Coming soon">Load Game</button>
+    <button class="big" disabled title="Coming soon">Settings</button>
+    <button id="btn-quit" class="big">Quit</button>
+    <div id="ver" class="ver"></div>
+  </div>
+</div>
+
+<div id="pick" class="hidden">
+  <div class="pick-head">Choose your nation</div>
+  <div class="pick-hint">Click any country on the map</div>
+  <div class="pick-card">
+    <div class="row"><div id="pick-flag" class="flag big"></div><div id="pick-name" class="pname"></div></div>
+    <div id="pick-stats" class="kv"></div>
+    <label class="diff">Difficulty
+      <select id="difficulty"><option>Easy</option><option selected>Normal</option><option>Hard</option></select>
+    </label>
+    <button id="btn-play" class="big primary">Play</button>
+    <button id="btn-back" class="link">Back</button>
+  </div>
+</div>
+
+<div id="hud" class="hidden">
+  <div id="top">
+    <div class="nation"><div id="top-flag" class="flag"></div><span id="top-name"></span></div>
+    <div class="res" title="Treasury"><i>$</i><span id="r-money"></span></div>
+    <div class="res" title="Manpower"><i>⚑</i><span id="r-man"></span></div>
+    <div class="res" title="Political Power"><i>★</i><span id="r-pp"></span></div>
+    <div class="res" title="Research Power"><i>⚗</i><span id="r-rp"></span></div>
+    <div class="res" title="Stability"><i>☺</i><span id="r-stab"></span></div>
+    <div class="spacer"></div>
+    <div class="clock"><span id="date"></span><button id="pause" title="Pause (Space)">▶</button><div id="speed" title="Speed (1-5)"><i></i><i></i><i></i><i></i><i></i></div></div>
+  </div>
+  <div class="mapmode">
+    <button data-mode="political" title="Political (Q)">Political</button>
+    <button data-mode="terrain" title="Terrain (T)">Terrain</button>
+    <button data-mode="population" title="Population (P)">Population</button>
+  </div>
+  <div id="prov" class="panel hidden">
+    <div class="ph"><div id="prov-flag" class="flag"></div><div><div id="prov-title" class="pt"></div><div id="prov-owner" class="po"></div></div><button id="prov-close">✕</button></div>
+    <div id="prov-body" class="kv"></div>
+  </div>
+</div>
+
+<div id="escmenu" class="hidden"><div class="menu-box small">
+  <div class="logo s">PAUSED</div>
+  <button id="esc-resume" class="big">Resume</button>
+  <button id="esc-menu" class="big">Main Menu</button>
+</div></div>
+
+<div id="update" class="hidden"><span></span><button id="update-btn">Restart now</button><button id="update-later">Later</button></div>
+<div id="tip" class="hidden"></div>
+<div id="fps" class="hidden"></div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
