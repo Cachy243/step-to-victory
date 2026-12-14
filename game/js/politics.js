@@ -210,6 +210,7 @@ export function politicsTick(S, tag, R, log) {
 export function newYear(S, R) { for (const tag in S.countries) { const C = S.countries[tag]; if (C.alive) C.candidates = rollCandidates(C, R, 10); } }
 export function aiPolitics(S, tag, R, personality) {
   const C = S.countries[tag]; const cap = 7;
+  if (aiIdeology(S, C, R, personality)) return; // saving political power for an ideology change
   if (C.leaders.length < 4 && C.pp > 120 && C.candidates.length) {
     const pref = { naval: 'Military', industrial: 'Economy', conqueror: 'Military', revanchist: 'Military', defensive: 'Military', diplomat: 'Government', pacifist: 'Economy', opportunist: 'Economy' }[personality];
     const c = C.candidates.sort((a, b) => (LEADERS[b.key].cat === pref) - (LEADERS[a.key].cat === pref))[0];
@@ -220,4 +221,32 @@ export function aiPolitics(S, tag, R, personality) {
     for (const k of order) if (!canPolicy(S, C, k) && !C.policies.includes(k)) { C.pp -= POLICIES[k].pp; C.policies.push(k); break; }
   }
   if (C.atWar && C.laws.warBonds === 0 && C.pp > 100 && C.treasury < 0) { C.laws.warBonds = 1; C.pp -= 15; }
+}
+// each AI chooses an ideological goal from its personality (random), then walks there step by step
+const IDEO_PREF = {
+  conqueror: { Fascism: 4, Nationalism: 3, Communism: 2 }, revanchist: { Fascism: 3, Nationalism: 3, Communism: 3 },
+  industrial: { Communism: 3, Socialism: 3, Liberalism: 2, Democracy: 1 }, diplomat: { Democracy: 4, Liberalism: 3, Socialism: 1 },
+  pacifist: { Democracy: 3, Liberalism: 3, Socialism: 2 }, naval: { Liberalism: 3, Democracy: 2, Nationalism: 2 },
+  defensive: { Nationalism: 3, Democracy: 2, Socialism: 2, Liberalism: 1 }, opportunist: { Nationalism: 2, Liberalism: 2, Socialism: 2, Fascism: 1, Communism: 1, Democracy: 1 },
+};
+const PARENT = { Communism: 'Socialism', Democracy: 'Liberalism', Fascism: 'Nationalism' };
+function aiIdeology(S, C, R, personality) {
+  if (!C.ai) return false;
+  if (!C.ai.ideoGoal) {
+    if (R() < 0.15) C.ai.ideoGoal = 'Non-Aligned';
+    else { const w = IDEO_PREF[personality] || IDEO_PREF.opportunist; const tot = Object.values(w).reduce((a, b) => a + b, 0); let x = R() * tot; C.ai.ideoGoal = Object.keys(w).find(k => (x -= w[k]) <= 0) || 'Nationalism'; }
+    C.ai.ideoDay = (S.day || 0) + 20 + Math.floor(R() * 200);
+  }
+  const goal = C.ai.ideoGoal; if (C.ideology === goal || (S.day || 0) < C.ai.ideoDay) return false;
+  let next;
+  if (C.ideology === 'Non-Aligned') next = PARENT[goal] || goal;
+  else if (PARENT[goal] === C.ideology) next = goal;
+  else next = IDEO_PATH[C.ideology].includes('Non-Aligned') ? 'Non-Aligned' : PARENT[C.ideology];
+  if (!next || !IDEO_PATH[C.ideology].includes(next)) return false;
+  const cost = Math.round(ideologyCost(next) * 0.5); // AI political machinery: cheaper so the world evolves
+  if (C.stability < 25) return false;
+  if (C.pp < cost + 20) return true;
+  C.pp -= cost; C.ideology = next; C.ai.ideoDay = S.day + 60 + Math.floor(R() * 120);
+  if (S.logFn && C.tag !== S.player) S.logFn(`${C.tag} adopted ${next}`, C.tag);
+  return false;
 }

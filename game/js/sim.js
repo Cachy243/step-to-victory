@@ -37,7 +37,7 @@ export function newGame(meta, playerTag, difficulty) {
     const pop = c.pop;
     S.countries[c.tag] = {
       tag: c.tag, treasury: 0, pp: 100, rp: 200, mp: 500, stability: 60, corruption: 2, manpower: 0, warExhaustion: 0,
-      ideology: IDEOLOGY[c.tag] || DEFAULT_IDEOLOGY,
+      ideology: DEFAULT_IDEOLOGY, // every nation starts Non-Aligned; AI picks its path by personality
       econ: { taxation: 2, factory: 3, military: 4, security: 1, government: 1, healthcare: 1, education: 1, research: 1, anticorruption: 0, subsidization: 0 },
       conscription: 1, stock: Object.fromEntries(ALL_RES.map(r => [r, 0])), sellIM: {}, trade: {}, queue: [], last: null,
       alive: true,

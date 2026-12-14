@@ -1,7 +1,7 @@
 // Step to Victory - client entry
 import { MapRenderer } from './render.js';
 import * as SIM from './sim.js';
-import { IDEOLOGY, DEFAULT_IDEOLOGY } from './data.js';
+import { DEFAULT_IDEOLOGY } from './data.js';
 import { initEconUI, refreshPanels, provinceEconHTML, bindProvinceButtons } from './ui.js';
 import * as MIL from './military.js';
 import * as AI from './ai.js';
@@ -347,7 +347,7 @@ function pickNation(tag) {
   const cap = G.prov[c.capital];
   $('#pick-name').textContent = c.name;
   $('#pick-flag').style.background = `rgb(${c.color})`;
-  $('#pick-stats').innerHTML = `<div><span>Capital</span><b>${esc(cap.city)}</b></div><div><span>Population</span><b>${fmt(c.pop)}</b></div><div><span>Provinces</span><b>${c.provinces}</b></div><div><span>Ideology</span><b>${IDEOLOGY[tag] || DEFAULT_IDEOLOGY}</b></div><div><span>Challenge</span><b style="color:${c.pop > 40e6 ? '#8c8' : c.pop > 8e6 ? '#db6' : '#e77'}">${c.pop > 40e6 ? 'Great Power' : c.pop > 8e6 ? 'Regional Power' : 'Minor Nation (hard)'}</b></div>`;
+  $('#pick-stats').innerHTML = `<div><span>Capital</span><b>${esc(cap.city)}</b></div><div><span>Population</span><b>${fmt(c.pop)}</b></div><div><span>Provinces</span><b>${c.provinces}</b></div><div><span>Ideology</span><b>${DEFAULT_IDEOLOGY}</b></div><div><span>Challenge</span><b style="color:${c.pop > 40e6 ? '#8c8' : c.pop > 8e6 ? '#db6' : '#e77'}">${c.pop > 40e6 ? 'Great Power' : c.pop > 8e6 ? 'Regional Power' : 'Minor Nation (hard)'}</b></div>`;
   G.r.sel = c.capital; G.r.dirty = true;
 }
 $('#btn-play').onclick = () => {
