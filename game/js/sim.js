@@ -216,7 +216,7 @@ export function canBuild(S, tag, prov, kind, sub) {
   if (kind === 'infrastructure') { if (prov.infra >= 10 || queued.some(q => q.kind === 'infrastructure')) return prov.infra >= 10 ? 'Max level' : 'Already building'; }
   if (kind === 'develop') { if (prov.tier >= 8 + Math.round(countryMods(S, tag).devCap || 0) || queued.some(q => q.kind === 'develop')) return prov.tier >= 8 ? 'Max tier' : 'Already developing'; }
   if (kind === 'shipyard') { if (prov.shipyard || queued.some(q => q.kind === 'shipyard')) return 'Already has a shipyard'; if (!(S.meta?.provinces[prov.id - 1].sea || []).length) return 'Needs a coastal province'; if ((C.stock.Steel || 0) < 5) return 'Needs 5 Steel'; }
-  if (kind === 'airport') { if (prov.airport || queued.some(q => q.kind === 'airport')) return 'Already has an airport'; if (prov.pop < (C.doctrineAir === 'mass' ? 250000 : 500000)) return 'Needs 500K population'; }
+  if (kind === 'airport') { if (prov.airport || queued.some(q => q.kind === 'airport')) return 'Already has an airport'; if (prov.pop < (C.airDoctrine === 'mass' ? 250000 : 500000)) return C.airDoctrine === 'mass' ? 'Needs 250K population' : 'Needs 500K population'; }
   if (kind === 'fort') { if (prov.fort >= 5 || queued.some(q => q.kind === 'fort')) return prov.fort >= 5 ? 'Max level' : 'Already building'; if ((C.stock.Steel || 0) < 2) return 'Needs 2 Steel'; }
   if (kind === 'institute') { if (prov.institute || queued.some(q => q.kind === 'institute')) return 'Already has one'; if (prov.pop < 500000) return 'Needs 500K population'; }
   const cost = buildCost(S, tag, prov, kind);

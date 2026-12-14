@@ -108,6 +108,8 @@ function aiMilitary(S, tag) {
     const threatProv = ownedProvinces(S, tag).find(p => p.fort < 3 && S.meta.provinces[p.id - 1].adj.some(a => S.provinces[a].owner !== tag));
     if (threatProv) startBuild(S, tag, threatProv, 'fort');
   }
+  if (!C.navalDoctrine) C.navalDoctrine = P.navy ? 'grand' : 'light';
+  if (!C.airDoctrine) C.airDoctrine = ['supremacy', 'cas', 'mass'][Math.floor(Math.random() * 3)];
   // navy: coastal countries keep a small fleet
   const coastal = ownedProvinces(S, tag).filter(p => p.controller === tag && (S.meta.provinces[p.id - 1].sea || []).length);
   const fleetSize = Object.values(S.fleets).filter(f => f.tag === tag).reduce((s, f) => s + Object.values(f.ships).reduce((a, b) => a + b, 0), 0);
@@ -152,6 +154,7 @@ function aiMilitary(S, tag) {
       f.aggr = 0.8 + A.aggression * 0.04;
       f.objective = S.capitals[e];
       if (!f.general && C.mp >= 300 && f.units.length >= 4) hireGeneral(S, tag, f.id);
+      if (!C.doctrine || C.doctrine === 'none') C.doctrine = { conqueror: 'manoeuvre', defensive: 'static', revanchist: 'massed', industrial: 'special', opportunist: 'manoeuvre', diplomat: 'static', pacifist: 'static', naval: 'special' }[A.personality] || 'static';
     }
   }
 }

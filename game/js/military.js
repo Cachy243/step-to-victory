@@ -60,6 +60,19 @@ export const LAND_DOCTRINES = {
   special: { name: 'Specialization', desc: 'Elite infantry: quality over quantity', mods: { infAtk: 0.2, infDef: 0.15, infXp: 30, terrainAtk: 0.15, infManpower: 0.2, infUpkeep: 0.2, recruitTime: 0.35, manpower: -0.1 } },
   manoeuvre: { name: 'Manoeuvre Warfare', desc: 'Tanks, speed and breakthroughs', mods: { tankAtk: 0.25, tankSpeed: 0.2, tankXp: 20, groundAtk: 0.05, atkVsEntrenched: 0.15, mpGain: 0.1, groundDef: -0.08, tankUpkeep: 0.25, weGain: 0.15 } },
 };
+export const AIR_DOCTRINES = {
+  none: { name: 'None', m: {} },
+  mass: { name: 'Mass Production', desc: 'Airports need only 250K people, aircraft 20% cheaper', m: { airCost: -0.2 } },
+  supremacy: { name: 'Special Training: Aerial Supremacy', desc: 'Fighters +25% air combat', m: { fighter: 0.25, airAtk: 0.05 } },
+  bombing: { name: 'Special Training: Strategic Bombing', desc: 'Bombers +35% damage', m: { bomber: 0.35 } },
+  cas: { name: 'Special Training: Close Air Support', desc: 'Attackers +30% ground support', m: { attacker: 0.30 } },
+};
+export const NAVAL_DOCTRINES = {
+  none: { name: 'None', m: {} },
+  grand: { name: 'Grand Fleet', desc: 'Battleships and carriers +20% attack, 15% cheaper', m: { capital: 0.20, capitalCost: -0.15 } },
+  light: { name: 'Light Flotilla', desc: 'Destroyers and frigates +25% attack, 20% cheaper', m: { light: 0.25, lightCost: -0.20 } },
+  sub: { name: 'Submarine Warfare', desc: 'Submarines +35% attack and harder to hit', m: { sub: 0.35 } },
+};
 const TERRAIN = { // attacker attack multiplier, tank extra, movement cost, defender entrench bonus
   plains: { atk: 1, tank: 1, move: 1, ent: 1 }, desert: { atk: 1, tank: 1, move: 1.1, ent: 1, attr: 0.002 }, forest: { atk: 0.85, tank: 0.75, move: 1.35, ent: 1.15 },
   hills: { atk: 0.8, tank: 0.8, move: 1.4, ent: 1.25 }, mountains: { atk: 0.6, tank: 0.55, move: 1.9, ent: 1.5 }, urban: { atk: 0.75, tank: 0.6, move: 1.2, ent: 1.3 },
@@ -128,7 +141,7 @@ export function addUnit(S, tag, type, prov) {
   return S.units[id];
 }
 export function addFleet(S, tag, at) { const id = S.nextId++; S.fleets[id] = { id, tag, at, ships: {}, dmg: {}, path: [], prog: 0 }; return S.fleets[id]; }
-export function fleetPower(S, f) { const C = S.countries[f.tag]; const m = 1 + ((C.milMods || {}).navalAtk || 0); let a = 0, hp = 0; for (const k in f.ships) { a += SHIPS[k].atk * f.ships[k] * m; hp += SHIPS[k].hp * f.ships[k]; } return { atk: a, hp }; }
+export function fleetPower(S, f) { const C = S.countries[f.tag]; const m = 1 + ((C.milMods || {}).navalAtk || 0); const nd = NAVAL_DOCTRINES[C.navalDoctrine || 'none'].m; let a = 0, hp = 0; for (const k in f.ships) { const dm = 1 + ((k === 'battleship' || k === 'carrier') ? nd.capital || 0 : (k === 'destroyer' || k === 'frigate') ? nd.light || 0 : k === 'submarine' ? nd.sub || 0 : 0); a += SHIPS[k].atk * f.ships[k] * m * dm; hp += SHIPS[k].hp * f.ships[k]; } return { atk: a, hp }; }
 export function addAir(S, tag, type, base, count) {
   const ex = Object.values(S.air).find(a => a.tag === tag && a.type === type && a.base === base);
   if (ex) { ex.count += count; return ex; }
@@ -379,11 +392,14 @@ function rebuildAirCache(S) {
   const cache = {}; const aa = {};
   for (const a of Object.values(S.air)) {
     const A = AIR[a.type]; const t = cache[a.tag] = cache[a.tag] || {};
+    const ad = AIR_DOCTRINES[S.countries[a.tag]?.airDoctrine || 'none'].m; const mm = S.countries[a.tag]?.milMods || {};
+    const airMul = (1 + (ad.airAtk || 0) + (mm.airAtk || 0) + (a.type === 'fighter' ? (ad.fighter || 0) + (mm.fighterAtk || 0) : 0));
+    const gMul = (1 + (mm.airAtk || 0) + (a.type === 'attacker' ? (ad.attacker || 0) + (mm.attackerAtk || 0) : 0) + (a.type === 'bomber' ? (ad.bomber || 0) + (mm.bomberAtk || 0) : 0));
     // BFS range from base
     let front = [a.base]; const seen = new Set(front);
-    for (let r = 0; r <= A.range; r++) {
+    for (let r = 0; r <= A.range + Math.round(mm.airRange || 0); r++) {
       const nf = [];
-      for (const id of front) { const c = t[id] = t[id] || { air: 0, ground: 0 }; c.air += a.count * A.air; c.ground += a.count * A.ground; for (const n of S.meta.provinces[id - 1].adj) if (!seen.has(n)) { seen.add(n); nf.push(n); } }
+      for (const id of front) { const c = t[id] = t[id] || { air: 0, ground: 0 }; c.air += a.count * A.air * airMul; c.ground += a.count * A.ground * gMul; for (const n of S.meta.provinces[id - 1].adj) if (!seen.has(n)) { seen.add(n); nf.push(n); } }
       front = nf;
     }
   }
@@ -624,7 +640,7 @@ function frontLogic(S, f, force) {
 
 export function recruitCost(S, tag, type, air, count = 1) {
   const C = S.countries[tag]; const dm = LAND_DOCTRINES[C.doctrine || 'none'].mods;
-  if (air) { const A = AIR[type]; return { money: A.cost * count, manpower: (A.manpower || 0) * count, res: Object.fromEntries(Object.entries(A.res).map(([r, a]) => [r, a * count])), days: A.days }; }
+  if (air) { const A = AIR[type]; return { money: A.cost * count * (1 + (AIR_DOCTRINES[C.airDoctrine || 'none'].m.airCost || 0)), manpower: (A.manpower || 0) * count, res: Object.fromEntries(Object.entries(A.res).map(([r, a]) => [r, a * count])), days: A.days }; }
   const U = UNITS[type];
   let money = U.cost, mp = U.manpower, days = U.days;
   if (type === 'infantry') { money *= 1 + (dm.infCost || 0); mp *= 1 + (dm.infManpower || 0); }
@@ -636,7 +652,8 @@ export function recruitShip(S, tag, type, prov, count = 1) {
   if (!P || P.controller !== tag) return 'Choose one of your coastal provinces';
   if (!(S.meta.provinces[prov - 1].sea || []).length) return 'Ships need a coastal province';
   if (Sh.shipyard && !P.shipyard) return 'Needs a Shipyard in this province';
-  const money = Sh.cost * count, mp = Sh.manpower * count;
+  const nd = NAVAL_DOCTRINES[C.navalDoctrine || 'none'].m;
+  const money = Sh.cost * count * (1 + ((type === 'battleship' || type === 'carrier') ? nd.capitalCost || 0 : (type === 'destroyer' || type === 'frigate') ? nd.lightCost || 0 : 0)), mp = Sh.manpower * count;
   if (C.treasury < money) return 'Not enough money'; if (C.manpower < mp) return 'Not enough manpower';
   for (const r in Sh.res) if ((C.stock[r] || 0) < Sh.res[r] * count) return `Needs ${Sh.res[r] * count} ${r}`;
   C.treasury -= money; C.manpower -= mp; for (const r in Sh.res) C.stock[r] -= Sh.res[r] * count;

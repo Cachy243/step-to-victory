@@ -84,6 +84,8 @@ function militaryHTML(G) {
   // doctrine
   h += `<h4>Land Doctrine</h4><div class="lv">` + Object.entries(MIL.LAND_DOCTRINES).filter(([k]) => k !== 'none').map(([k, d]) => `<button data-doc="${k}" class="${C.doctrine === k ? 'on' : ''}" title="${G.esc(d.desc)}">${d.name}</button>`).join('') +
     `</div><div class="ld">${C.doctrine && C.doctrine !== 'none' ? G.esc(MIL.LAND_DOCTRINES[C.doctrine].desc) : 'First doctrine is free; switching later costs 500 Military Power.'}</div>`;
+  h += `<h4>Aerial Doctrine</h4><div class="lv">` + Object.entries(MIL.AIR_DOCTRINES).filter(([k]) => k !== 'none').map(([k, d]) => `<button data-adoc="${k}" class="${C.airDoctrine === k ? 'on' : ''}" title="${G.esc(d.desc)}">${d.name.replace('Special Training: ', '')}</button>`).join('') + `</div><div class="ld">${C.airDoctrine && C.airDoctrine !== 'none' ? G.esc(MIL.AIR_DOCTRINES[C.airDoctrine].desc) : 'First doctrine is free; switching costs 500 Military Power.'}</div>`;
+  h += `<h4>Naval Doctrine</h4><div class="lv">` + Object.entries(MIL.NAVAL_DOCTRINES).filter(([k]) => k !== 'none').map(([k, d]) => `<button data-ndoc="${k}" class="${C.navalDoctrine === k ? 'on' : ''}" title="${G.esc(d.desc)}">${d.name}</button>`).join('') + `</div><div class="ld">${C.navalDoctrine && C.navalDoctrine !== 'none' ? G.esc(MIL.NAVAL_DOCTRINES[C.navalDoctrine].desc) : 'First doctrine is free; switching costs 500 Military Power.'}</div>`;
   return h;
 }
 function bindMilitary(G) {
@@ -100,6 +102,8 @@ function bindMilitary(G) {
   document.querySelectorAll('#mwin [data-obj]').forEach(b => b.onclick = () => { pickObjective = +b.dataset.obj; flash(b, 'Right-click a province'); });
   document.querySelectorAll('#mwin [data-selfront]').forEach(b => b.onclick = () => { sel.clear(); for (const id of S.fronts[b.dataset.selfront].units) sel.add(id); G.labelsDirty = true; refreshMil(G); });
   document.querySelectorAll('#mwin [data-delfront]').forEach(b => b.onclick = () => { const f = S.fronts[b.dataset.delfront]; for (const id of f.units) if (S.units[id]) S.units[id].front = null; delete S.fronts[f.id]; refreshMil(G); });
+  for (const [attr, field] of [['adoc', 'airDoctrine'], ['ndoc', 'navalDoctrine']]) document.querySelectorAll(`#mwin [data-${attr}]`).forEach(b => b.onclick = () => {
+    const k = b.dataset[attr]; if (C[field] === k) return; const cost = C[field] && C[field] !== 'none' ? 500 : 0; if (C.mp < cost) return flash(b, 'Needs 500 MP'); C.mp -= cost; C[field] = k; refreshMil(G); G.updateTop(); });
   document.querySelectorAll('#mwin [data-doc]').forEach(b => b.onclick = () => {
     const k = b.dataset.doc; if (C.doctrine === k) return;
     const cost = C.doctrine && C.doctrine !== 'none' ? 500 : 0; if (C.mp < cost) return flash(b, 'Needs 500 MP');
