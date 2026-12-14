@@ -282,6 +282,7 @@ function onHours(h, from) {
       for (const tag in S.countries) { const u = MIL.upkeep(S, tag); S.countries[tag].armyUpkeep = u.money; S.countries[tag].armyOil = u.oil; }
       MIL.daily(S, G.log);
       AI.aiDaily(S, S.day, G.log);
+      if (S.day % 5 === 0) factoryWarn(S);
       for (const m of checkMissions(S, G.player)) { G.log(`🏆 Objective complete: ${m.name} (+${rewardText(m.reward)})`); G.objDirty = true; }
       if (S.day % 30 === 0) S.log = S.log.slice(-60);
     }
@@ -439,3 +440,12 @@ function toggleObj(force) { const el = $('#obj'); const show = force ?? el.class
 $('#obj-btn').onclick = () => toggleObj(); $('#obj-close').onclick = () => toggleObj(false);
 addEventListener('keydown', e => { if (G.S && e.key.toLowerCase() === 'j' && e.target.tagName !== 'INPUT' && !e.ctrlKey) toggleObj(); });
 setInterval(() => { if (G.objDirty && !$('#obj').classList.contains('hidden')) { G.objDirty = false; renderObj(); } }, 1000);
+
+// warn once when a factory type runs short of inputs
+function factoryWarn(S) {
+  const L = S.countries[G.player].last; if (!L?.factoryStatus) return;
+  const tot = {}; for (const f of Object.values(L.factoryStatus)) for (const [r, a] of Object.entries(f.missing || {})) if (a > 0.05) tot[r] = (tot[r] || 0) + a;
+  const key = Object.keys(tot).sort().join(',');
+  if (key && key !== G.lastFactoryWarn) G.log(`⚠ Factory Supply: missing ${Object.entries(tot).map(([r, a]) => (Math.round(a * 10) / 10) + ' ' + r).join(', ')} per 5 days (Economy → Factory Supply)`, 'x');
+  G.lastFactoryWarn = key;
+}

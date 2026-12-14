@@ -119,14 +119,14 @@ export function computeTick(S, meta, tag, dry = false) {
     let count = 0, popw = 0;
     for (const p of provs) for (const f of p.factories) if (f === type && p.controller === p.owner) { count++; popw += Math.min(1, p.pop / 1e6) * (1 + (p.infra - 1) / 9) * (1 + localMod(S, p, 'factoryOutput')); }
     if (!count) continue;
-    let sat = 1;
-    for (const r in F.input) { const need = F.input[r] * count * facLaw.fIn * Math.max(0.5, 1 + (mods.factoryInput || 0)); sat = Math.min(sat, need > 0 ? Math.max(0, stock[r]) / need : 1); }
+    let sat = 1; const need = {}, missing = {};
+    for (const r in F.input) { const n = F.input[r] * count * facLaw.fIn * Math.max(0.5, 1 + (mods.factoryInput || 0)); need[r] = n; if (stock[r] < n) missing[r] = n - Math.max(0, stock[r]); sat = Math.min(sat, n > 0 ? Math.max(0, stock[r]) / n : 1); }
     const eff = sat >= 0.999 ? 1 : 0.25 * sat;
     for (const r in F.input) { const used = F.input[r] * count * facLaw.fIn * Math.max(0.5, 1 + (mods.factoryInput || 0)) * Math.min(1, sat); stock[r] -= used; cons[r] += used; }
     const outMult = facLaw.fOut * (1 + mods.factoryOutput) * (popw / count);
     for (const r in F.output) { const a = F.output[r] * count * outMult * eff; stock[r] += a; prod[r] += a; }
     if (sat >= 0.999) income.resources += 250000 * popw;
-    factoryStatus[type] = { count, sat };
+    factoryStatus[type] = { count, sat, need, missing };
   }
   // consumer goods demand: 1 per million people per tick (more for developed cities)
   let cgNeed = 0; for (const p of provs) cgNeed += p.pop / 1e6 * (1 + 0.12 * (p.tier - 1));

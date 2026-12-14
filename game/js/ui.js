@@ -67,6 +67,7 @@ function economyHTML(G) {
   const subBlocked = C.ideology === 'Liberalism' || C.ideology === 'Democracy';
   h += `<div class="law"><div class="ln">Resource Subsidization (law)</div><div class="lv">` + ['Default', 'Limited', 'Moderate', 'Generous'].map((n, i) => `<button data-sub="${i}" class="${i === C.econ.subsidization ? 'on' : ''}" ${i && subBlocked ? 'disabled title="Not available under Liberalism/Democracy"' : `title="Internal Market ${Math.round(IM_RATE[i] * 100)}% · Tax Income -${Math.round(SIM.SUB_PENALTY[i] * 100)}% · Factory Output -${Math.round(SIM.SUB_PENALTY[i] * 100)}%"`}>${n} ${Math.round(IM_RATE[i] * 100)}%</button>`).join('') + `</div><div class="ld">Internal Market pays ${Math.round(IM_RATE[C.econ.subsidization] * 100)}% of the trade value${C.econ.subsidization ? ` · Tax Income -${Math.round(SIM.SUB_PENALTY[C.econ.subsidization] * 100)}% · Factory Output -${Math.round(SIM.SUB_PENALTY[C.econ.subsidization] * 100)}%` : ''}${subBlocked ? ' · Locked to Default under ' + C.ideology : ''}</div></div>`;
   h += `<div class="law"><div class="ln">Conscription (law)</div><div class="lv">` + SIM.CONSCRIPTION.map((c, i) => `<button data-consc="${i}" class="${i === C.conscription ? 'on' : ''}" ${c.war ? 'title="Only during war"' : ''}>${c.name}</button>`).join('') + `</div><div class="ld">Manpower pool: ${(SIM.CONSCRIPTION[C.conscription].rate * 100).toFixed(0)}% of population · Tax ${SIM.CONSCRIPTION[C.conscription].tax >= 0 ? '+' : ''}${Math.round(SIM.CONSCRIPTION[C.conscription].tax * 100)}%</div></div>`;
+  h += factorySupplyHTML(G, L);
   return h;
 }
 function lawText(key, lv) {
@@ -79,6 +80,7 @@ function lawText(key, lv) {
   return Object.entries(L.per).map(([k, v]) => `${names[k] || k} ${v * lv >= 0 ? '+' : ''}${+(v * lv).toFixed(3)}`).join(' · ');
 }
 function bindEconomy(G) {
+  bindFactorySupply(G);
   const C = G.S.countries[G.player];
   document.querySelectorAll('#win [data-law]').forEach(b => b.onclick = () => { C.econ[b.dataset.law] = +b.dataset.lv; refreshPanels(G); G.updateTop(); });
   document.querySelectorAll('#win [data-inv]').forEach(b => b.onclick = () => { const e = acceptInvestment(G.S, G.player, +b.dataset.inv); if (e) flash(b, e); else { G.log('Investment approved'); refreshPanels(G); G.updateTop(); } });
@@ -103,12 +105,11 @@ function resourcesHTML(G) {
       <td><input type="number" step="0.5" data-tr="${r}" value="${C.trade[r] || 0}"></td></tr>`;
   }
   h += `</tbody></table><div class="note">Internal Market pays ${Math.round(IM_RATE[C.econ.subsidization] * 100)}% of the trade value and gives the listed bonus when you sell at least the demand amount. Buying abroad costs ${BUY_MULT}x the price.</div>`;
-  if (L.factoryStatus && Object.keys(L.factoryStatus).length) {
-    h += `<h4>Factories</h4>` + Object.entries(L.factoryStatus).map(([t, f]) => `<div class="er"><span>${FACTORIES[t].name} ×${f.count}</span><b class="${f.sat >= 0.999 ? 'pos' : 'neg'}">${f.sat >= 0.999 ? 'Supplied' : 'Missing inputs (' + Math.round(f.sat * 100) + '%)'}</b></div>`).join('');
-  }
+  h += factorySupplyHTML(G, L);
   return h;
 }
 function bindResources(G) {
+  bindFactorySupply(G);
   const C = G.S.countries[G.player];
   document.querySelectorAll('#win [data-im]').forEach(i => i.onchange = () => { C.sellIM[i.dataset.im] = Math.max(0, +i.value || 0); i.blur(); refreshPanels(G); });
   document.querySelectorAll('#win [data-tr]').forEach(i => i.onchange = () => { C.trade[i.dataset.tr] = +i.value || 0; i.blur(); refreshPanels(G); });
@@ -160,4 +161,27 @@ export function bindProvinceButtons(G, id, rerender) {
     const why = SIM.startBuild(G.S, G.player, G.S.provinces[id], b.dataset.build, b.dataset.sub);
     if (why) flash(b, why); else { rerender(); refreshPanels(G); G.updateTop(); }
   }), 0);
+}
+
+// Factory Supply: what every factory type needs each 5 days and what is missing
+export function factorySupplyHTML(G, L) {
+  if (!L?.factoryStatus || !Object.keys(L.factoryStatus).length) return '';
+  const f1 = (x) => (Math.round(x * 10) / 10).toString();
+  let h = `<h4>Factory Supply</h4>`;
+  let anyMissing = false;
+  for (const [t, f] of Object.entries(L.factoryStatus)) {
+    const miss = Object.entries(f.missing || {}).filter(([, a]) => a > 0.05);
+    if (miss.length) anyMissing = true;
+    h += `<div class="er"><span>${FACTORIES[t].name} ×${f.count}<small class="fsub"> needs ${Object.entries(f.need || {}).map(([r, a]) => f1(a) + ' ' + r).join(' + ')} /5d</small></span><b class="${miss.length ? 'neg' : 'pos'}">${miss.length ? 'Missing ' + miss.map(([r, a]) => f1(a) + ' ' + r).join(', ') : 'Supplied'}</b></div>`;
+  }
+  if (anyMissing) h += `<div class="lv"><button class="bb" data-buymissing>Buy missing resources abroad</button></div>`;
+  return h;
+}
+export function bindFactorySupply(G) {
+  const C = G.S.countries[G.player]; const L = C.last; const b = document.querySelector('#win [data-buymissing]'); if (!b) return;
+  b.onclick = () => {
+    const tot = {}; for (const f of Object.values(L.factoryStatus)) for (const [r, a] of Object.entries(f.missing || {})) tot[r] = (tot[r] || 0) + a;
+    for (const [r, a] of Object.entries(tot)) { if (a <= 0.05) continue; const cur = C.trade[r] || 0; C.trade[r] = Math.round((Math.max(0, cur) + a + 0.05) * 10) / 10; }
+    G.log('Trade orders placed for the missing factory resources'); refreshPanels(G);
+  };
 }
