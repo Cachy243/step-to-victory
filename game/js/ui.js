@@ -1,5 +1,6 @@
 // Step to Victory - economy UI panels
 import * as SIM from './sim.js';
+import { separatismRisk } from './military.js';
 import { acceptInvestment, canInvest, investTypeName, INVEST_TYPES } from './investments.js';
 import { RAW, MADE, PRICE, BUY_MULT, IM, IM_RATE, FACTORIES, ECON_LAWS, BUILD } from './data.js';
 
@@ -136,6 +137,7 @@ export function provinceEconHTML(G, id) {
   const dep = Object.entries(P.deposits);
   h += `<div><span>Resources</span><b>${dep.length ? dep.map(([r, a]) => r + ' ' + n1(a)).join(', ') : 'None'}${P.mine ? ' (mine)' : ''}</b></div>`;
   const extra = [P.airport && 'Airport', P.shipyard && 'Shipyard', P.fort && 'Fort ' + P.fort, P.institute && 'Research Institute', P.blockaded && '⚠ Blockaded'].filter(Boolean);
+  if (P.origin && P.origin !== P.owner && !S.countries[P.origin]?.alive) { const r = separatismRisk(S, P.owner, P.origin); h += `<div><span>Separatism (${G.esc(G.countries[P.origin]?.name || P.origin)})</span><b style="color:${r > 0.1 ? '#e66' : r > 0 ? '#db6' : '#9a9'}">${r ? Math.round(r * 100) + '% / month' : 'Calm'}</b></div>`; }
   if (extra.length) h += `<div><span>Buildings</span><b>${extra.join(', ')}</b></div>`;
   h += `<div><span>Factories</span><b>${P.factories.length ? P.factories.map(f => FACTORIES[f].name.split(' ')[0]).join(', ') : 'None'} (${P.factories.length}/${SIM.maxFactories(P)})</b></div>`;
   if (P.owner === G.player) {

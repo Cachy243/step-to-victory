@@ -214,7 +214,7 @@ export function endWar(S, w, winner, meta, log) {
     for (const t of freed) { const C = S.countries[t]; C.alive = true; C.atWar = false; C.warExhaustion = 0; if (C.treasury < 20e6) C.treasury = 20e6; const cap = S.capitals[t]; if (S.provinces[cap]?.owner === t) addUnit(S, t, 'infantry', cap); }
     if (freed.size) log && log(`Liberated: ${[...freed].join(', ')}`);
   }
-  if (winner && !subjugate && !liberation) for (const id in S.provinces) { const p = S.provinces[id]; if (loserSide.includes(p.owner) && winSide.includes(p.controller)) p.owner = p.controller; }
+  if (winner && !subjugate && !liberation) for (const id in S.provinces) { const p = S.provinces[id]; if (loserSide.includes(p.owner) && winSide.includes(p.controller)) { p.owner = p.controller; p.conq = S.day; } }
   if (winner) {
     const wl = winSide[0];
     for (const t of loserSide) {
@@ -513,6 +513,7 @@ function onControlChange(S, prov, log) {
 // ---------- daily ----------
 export function daily(S, log) {
   const meta = S.meta;
+  if (S.day % 30 === 15) separatism(S, log);
   // justifications
   for (const j of S.justify) if (!j.done) { j.days--; if (j.days <= 0) { j.done = true; if (j.tag === S.player) log(`War goal against ${j.target} justified — you can now declare war`); if (j.target === S.player) log(`${j.tag} has justified a war goal against you!`, j.tag); } }
   // recruitment queues
@@ -679,4 +680,38 @@ export function upkeep(S, tag) {
   for (const a of Object.values(S.air)) if (a.tag === tag) { money += AIR[a.type].upkeep * a.count; oil += AIR[a.type].oil * a.count; }
   for (const f of Object.values(S.fleets || {})) if (f.tag === tag) for (const k in f.ships) { money += SHIPS[k].upkeep * f.ships[k]; oil += SHIPS[k].oil * f.ships[k]; }
   return { money, oil };
+}
+
+// Separatism (Rise of Nations style unrest): annexed nations whose state is gone may rise again when the
+// occupier is unstable and has no troops there. Risk grows with low stability and fades after ~6 years.
+export function separatismRisk(S, owner, origin) {
+  const C = S.countries[owner]; if (!C || S.countries[origin]?.alive) return 0;
+  const provs = Object.values(S.provinces).filter(p => p.owner === owner && p.origin === origin);
+  if (!provs.length) return 0;
+  const age = Math.max(0, S.day - Math.min(...provs.map(p => p.conq ?? S.day)));
+  if (age < 120 || age > 2200) return 0;
+  let r = 0.03 + Math.max(0, 50 - C.stability) / 250 + Math.min(0.08, (C.warExhaustion || 0) / 400);
+  const byP = S._byProv || new Map();
+  const garrison = provs.filter(p => (byP.get(p.id) || []).some(u => u.tag === owner)).length / provs.length;
+  r *= 1 - 0.8 * garrison;
+  if ((C.formed || []).length) r *= 0.5;
+  return Math.min(0.35, r);
+}
+function separatism(S, log) {
+  const pairs = new Map();
+  for (const id in S.provinces) { const p = S.provinces[id]; if (!p.origin || p.origin === p.owner || !S.countries[p.owner]?.alive) continue; if (p.conq == null) p.conq = S.day; pairs.set(p.owner + '>' + p.origin, [p.owner, p.origin]); }
+  for (const [owner, origin] of pairs.values()) {
+    if (S.wars.some(w => w.att.includes(owner) || w.def.includes(owner)) && owner !== S.player && Math.random() < 0.5) continue;
+    const r = separatismRisk(S, owner, origin);
+    if (!r || Math.random() > r) continue;
+    const free = Object.values(S.provinces).filter(p => p.owner === owner && p.origin === origin && p.controller === owner && !Object.values(S.battles).some(b => b.prov === p.id));
+    if (!free.length) continue;
+    for (const p of free) { p.owner = origin; p.controller = origin; p.conq = null; }
+    for (const u of Object.values(S.units)) if (u.tag === owner && free.some(p => p.id === u.prov)) { const home = nearestOwn(S, owner, u.prov); if (home) { u.prov = home; u.path = []; u.battle = null; } else delete S.units[u.id]; }
+    const C = S.countries[origin]; C.alive = true; C.atWar = false; C.warExhaustion = 0; C.overlord = null; if (C.treasury < 15e6) C.treasury = 15e6;
+    const cap = free.some(p => p.id === S.capitals[origin]) ? S.capitals[origin] : free[0].id;
+    for (let i = 0; i < Math.min(4, 1 + Math.floor(free.length / 2)); i++) addUnit(S, origin, 'infantry', cap);
+    S.ownerDirty = true;
+    log && log(`✊ ${origin} declared independence from ${owner} (${free.length} provinces)`, owner === S.player ? origin : origin);
+  }
 }
