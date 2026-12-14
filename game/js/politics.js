@@ -237,15 +237,17 @@ function aiIdeology(S, C, R, personality) {
   if (!C.ai.ideoGoal) {
     if (R() < 0.15) C.ai.ideoGoal = 'Non-Aligned';
     else { const w = IDEO_PREF[personality] || IDEO_PREF.opportunist; const tot = Object.values(w).reduce((a, b) => a + b, 0); let x = R() * tot; C.ai.ideoGoal = Object.keys(w).find(k => (x -= w[k]) <= 0) || 'Nationalism'; }
-    C.ai.ideoDay = (S.day || 0) + 20 + Math.floor(R() * 200);
+    C.ai.ideoDay = (S.day || 0) + 10 + Math.floor(R() * 150);
   }
-  const goal = C.ai.ideoGoal; if (C.ideology === goal || (S.day || 0) < C.ai.ideoDay) return false;
+  const goal = C.ai.ideoGoal; if (C.ideology === goal) return false;
+  if (C.ideology === 'Non-Aligned' && goal !== 'Non-Aligned' && !C.projDone?.centralize && !C.project && C.treasury > PROJECTS.centralize.money + 5e6) startProject(S, C, 'centralize'); // first step: raise PP quickly
+  if ((S.day || 0) < C.ai.ideoDay && C.ideology !== 'Non-Aligned') return false; // first step: start saving PP right away
   let next;
   if (C.ideology === 'Non-Aligned') next = PARENT[goal] || goal;
   else if (PARENT[goal] === C.ideology) next = goal;
   else next = IDEO_PATH[C.ideology].includes('Non-Aligned') ? 'Non-Aligned' : PARENT[C.ideology];
   if (!next || !IDEO_PATH[C.ideology].includes(next)) return false;
-  const cost = ideologyCost(next);
+  const cost = Math.round(ideologyCost(next) * (C.ideology === 'Non-Aligned' ? 0.2 : 1)); // AI: cheaper first step so every nation has picked a side by the end of 2020
   if (C.pp < cost + 20 && !C.projDone?.centralize && !C.project && C.treasury > PROJECTS.centralize.money + 15e6) startProject(S, C, 'centralize');
   if (C.stability < 25) return false;
   if (C.pp < cost + 20) return true;

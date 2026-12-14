@@ -201,7 +201,7 @@ function aiWar(S, tag, log) {
   // choose a target
   if (S.day < 45) return; // peaceful start
   const demo = C.ideology === 'Democracy' || C.ideology === 'Liberalism';
-  const chance = (A.aggression + A.ambition) / 1100 * (demo ? 0.45 : 1) * (S.difficulty === 'Hard' ? 1.3 : S.difficulty === 'Easy' ? 0.7 : 1);
+  const chance = (A.aggression + A.ambition) / 1100 * (demo ? 0.45 : 1) * (S.difficulty === 'Hard' ? 1.3 : S.difficulty === 'Easy' ? 0.7 : 1) * (S.day < 365 ? 0.5 : 1);
   if (Math.random() > chance) return;
   const cands = neighbours(S, tag).filter(t => S.countries[t].overlord !== tag && C.overlord !== t && !allies(S, tag).has(t) && !atWar(S, tag, t));
   let best = null, bs = 0;
@@ -216,7 +216,7 @@ function aiWar(S, tag, log) {
     if (A.memory[t]) sc *= 1.3;
     if (sc > bs) { bs = sc; best = t; }
   }
-  if (best && bs > 1.6 - A.risk * 0.07) { if (!startJustify(S, tag, best, (P.pacts || A.personality === 'diplomat' || countryPop(S, best) > countryPop(S, tag) * 0.6) && Math.random() < 0.5 ? 'Subjugate' : 'Conquest') && best === S.player) log(`${tag} started justifying a war against you!`, tag); }
+  if (best && bs > 1.6 - A.risk * 0.07) { if (!startJustify(S, tag, best, (P.pacts || A.personality === 'diplomat' || countryPop(S, best) > countryPop(S, tag) * 0.6 || countryPop(S, best) < countryPop(S, tag) * 0.15) && Math.random() < 0.6 ? 'Subjugate' : 'Conquest') && best === S.player) log(`${tag} started justifying a war against you!`, tag); }
 }
 
 // alliances are built during the game: AI looks for partners of the same ideological wing,
@@ -227,7 +227,7 @@ function aiDiplomacy(S, tag) {
   const mine = allies(S, tag); if (mine.size >= 4) return;
   const want = { diplomat: 0.5, defensive: 0.4, pacifist: 0.3, naval: 0.25, industrial: 0.2, opportunist: 0.2, revanchist: 0.15, conqueror: 0.1 }[A.personality] || 0.2;
   const threatened = S.justify.some(j => j.target === tag && !j.done) || S.justify.some(j => j.target === tag);
-  if (Math.random() > want + (threatened ? 0.4 : 0) + (S.day < 90 ? -0.15 : 0)) return;
+  if (Math.random() > want + (threatened ? 0.5 : 0) + (countryPop(S, tag) < 3e6 ? 0.25 : 0)) return;
   const near = new Set(neighbours(S, tag)); for (const n of [...near]) for (const m of neighbours(S, n)) near.add(m);
   near.delete(tag);
   const cands = [...near].filter(t => S.countries[t]?.alive && t !== S.player && !mine.has(t) && !atWar(S, tag, t) && !S.justify.some(j => (j.tag === tag && j.target === t) || (j.tag === t && j.target === tag)));
