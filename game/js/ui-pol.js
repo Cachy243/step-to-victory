@@ -32,11 +32,13 @@ export function initPolUI(G) {
   });
 }
 function toggle(G, name) {
+  if (document.querySelector('#pwin').classList.contains('hidden')) open = null;
   open = open === name ? null : name;
   document.querySelectorAll('#dock [data-pol]').forEach(b => b.classList.toggle('on', b.dataset.pol === open));
-  $('#pwin').classList.toggle('hidden', !open); refreshPol(G);
+  $('#pwin').classList.toggle('hidden', !open); if (open) for (const o of ['#win', '#mwin', '#pwin', '#obj']) if (o !== '#pwin') { document.querySelector(o)?.classList.add('hidden'); } if (open) document.querySelectorAll('#dock button').forEach(b => { if (!b.matches('[data-pol]')) b.classList.remove('on'); }); refreshPol(G);
 }
 export function refreshPol(G) {
+  if ($('#pwin').classList.contains('hidden')) open = null;
   if (!open || !G.S) return;
   const body = $('#pwin-body'); const sc = body.scrollTop;
   if (open === 'politics') { $('#pwin-title').textContent = 'Politics'; body.innerHTML = politicsHTML(G); bindPolitics(G); }

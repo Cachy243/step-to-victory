@@ -20,14 +20,16 @@ export function initMilUI(G) {
   });
 }
 function toggle(G, name, force) {
+  if (document.querySelector('#mwin').classList.contains('hidden')) open = null;
   open = force ? name : (open === name ? null : name);
   document.querySelectorAll('#dock [data-mil]').forEach(b => b.classList.toggle('on', b.dataset.mil === open));
-  $('#mwin').classList.toggle('hidden', !open);
+  $('#mwin').classList.toggle('hidden', !open); if (open) for (const o of ['#win', '#mwin', '#pwin', '#obj']) if (o !== '#mwin') { document.querySelector(o)?.classList.add('hidden'); } if (open) document.querySelectorAll('#dock button').forEach(b => { if (!b.matches('[data-mil]')) b.classList.remove('on'); });
   refreshMil(G);
 }
 export function openDiplomacy(G, tag) { G.diploTarget = tag; toggle(G, 'diplomacy', true); }
 
 export function refreshMil(G) {
+  if ($('#mwin').classList.contains('hidden')) open = null;
   if (!open || !G.S) return;
   const ae = document.activeElement; if (ae && ae.closest && ae.closest('#mwin') && (ae.tagName === 'SELECT' || ae.tagName === 'INPUT')) return;
   const body = $('#mwin-body'); const sc = body.scrollTop;

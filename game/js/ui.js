@@ -18,12 +18,14 @@ export function initEconUI(G) {
   });
 }
 function toggle(G, name) {
+  if (document.querySelector('#win').classList.contains('hidden')) open = null;
   open = (open === name) ? null : name;
   document.querySelectorAll('#dock button').forEach(b => b.classList.toggle('on', b.dataset.panel === open));
-  $('#win').classList.toggle('hidden', !open);
+  $('#win').classList.toggle('hidden', !open); if (open) for (const o of ['#win', '#mwin', '#pwin', '#obj']) if (o !== '#win') { document.querySelector(o)?.classList.add('hidden'); } if (open) document.querySelectorAll('#dock button').forEach(b => { if (!b.matches('[data-panel]')) b.classList.remove('on'); });
   refreshPanels(G);
 }
 export function refreshPanels(G) {
+  if ($('#win').classList.contains('hidden')) open = null;
   if (!open || !G.S) return;
   const ae = document.activeElement; if (ae && ae.closest && ae.closest('#win') && ae.tagName === 'INPUT') return; // don't redraw while typing
   const body = $('#win-body');
