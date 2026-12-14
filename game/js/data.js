@@ -49,6 +49,8 @@ export const BUILD = {
   infrastructure: { name: 'Infrastructure', days: 65 },
   develop: { name: 'Develop City', days: 90 },
   institute: { name: 'Research Institute', cost: 30e6, days: 80 },
+  airport: { name: 'Airport', cost: 20e6, days: 60 },
+  fort: { name: 'Fortifications', cost: 15e6, days: 45, steel: 2 },
 };
 
 // Economic laws (levels from the wiki). Spending laws: index 0 = none, 1..8

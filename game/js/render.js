@@ -3,7 +3,7 @@ const VS = `#version 300 es
 in vec2 p; void main(){ gl_Position = vec4(p,0.,1.); }`;
 const FS = `#version 300 es
 precision highp float;
-uniform sampler2D uId, uRelief, uFill;
+uniform sampler2D uId, uRelief, uFill, uCtrl;
 uniform vec2 uMap, uView, uCenter; uniform float uZoom;
 uniform float uHover, uSel; uniform int uMode;
 out vec4 o;
@@ -25,6 +25,8 @@ void main(){
   } else {
     vec4 f = fill(id);
     c = f.rgb;
+    vec4 oc = texelFetch(uCtrl, ivec2(int(mod(id,64.)), int(floor(id/64.))), 0);
+    if (oc.a > .5) { float st = step(.5, fract((m.x + m.y) / 9.)); c = mix(c, oc.rgb, st); }
     float sh = .70 + .62*shade;        // mixed style: soft relief
     c *= sh;
     c = mix(c, vec3(.93,.92,.90), smoothstep(.45,.85,rel.g)*.22);   // rugged highlands lighter
@@ -66,7 +68,7 @@ export class MapRenderer {
     const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
     const loc = gl.getAttribLocation(pr, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-    this.u = {}; for (const n of ['uId', 'uRelief', 'uFill', 'uMap', 'uView', 'uCenter', 'uZoom', 'uHover', 'uSel', 'uMode']) this.u[n] = gl.getUniformLocation(pr, n);
+    this.u = {}; for (const n of ['uId', 'uRelief', 'uFill', 'uCtrl', 'uMap', 'uView', 'uCenter', 'uZoom', 'uHover', 'uSel', 'uMode']) this.u[n] = gl.getUniformLocation(pr, n);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
     this.texId = this.tex(0, idImg, gl.NEAREST);
     this.texRelief = this.tex(1, reliefImg, gl.LINEAR);
@@ -74,7 +76,11 @@ export class MapRenderer {
     this.texFill = gl.createTexture(); gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, this.texFill);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 64, 64, 0, gl.RGBA, gl.UNSIGNED_BYTE, this.fillData);
     for (const p of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, p, gl.NEAREST);
-    gl.uniform1i(this.u.uId, 0); gl.uniform1i(this.u.uRelief, 1); gl.uniform1i(this.u.uFill, 2);
+    this.ctrlData = new Uint8Array(64 * 64 * 4);
+    this.texCtrl = gl.createTexture(); gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, this.texCtrl);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 64, 64, 0, gl.RGBA, gl.UNSIGNED_BYTE, this.ctrlData);
+    for (const p of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, p, gl.NEAREST);
+    gl.uniform1i(this.u.uId, 0); gl.uniform1i(this.u.uRelief, 1); gl.uniform1i(this.u.uFill, 2); gl.uniform1i(this.u.uCtrl, 3);
     gl.uniform2f(this.u.uMap, meta.width, meta.height);
     this.hover = -1; this.sel = -1; this.dirty = true;
     // CPU copy of id map for picking
@@ -92,7 +98,9 @@ export class MapRenderer {
     return t;
   }
   setFill(pid, r, g, b, ownerIdx) { const o = pid * 4; this.fillData[o] = r; this.fillData[o + 1] = g; this.fillData[o + 2] = b; this.fillData[o + 3] = ownerIdx; }
-  uploadFill() { const gl = this.gl; gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, this.texFill); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 64, 64, gl.RGBA, gl.UNSIGNED_BYTE, this.fillData); this.dirty = true; }
+  setCtrl(pid, r, g, b, on) { const o = pid * 4; this.ctrlData[o] = r; this.ctrlData[o + 1] = g; this.ctrlData[o + 2] = b; this.ctrlData[o + 3] = on ? 255 : 0; }
+  uploadFill() {
+    { const gl = this.gl; gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, this.texCtrl); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 64, 64, gl.RGBA, gl.UNSIGNED_BYTE, this.ctrlData); } const gl = this.gl; gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, this.texFill); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 64, 64, gl.RGBA, gl.UNSIGNED_BYTE, this.fillData); this.dirty = true; }
   pick(mx, my) { const x = mx | 0, y = my | 0; if (x < 0 || y < 0 || x >= this.meta.width || y >= this.meta.height) return 0; return this.ids[y * this.meta.width + x]; }
   draw(cam) {
     const gl = this.gl, dpr = cam.dpr;

@@ -1,0 +1,205 @@
+// Step to Victory - military & diplomacy UI, unit counters on the map
+import * as MIL from './military.js';
+import { power, PERSONALITIES } from './ai.js';
+import { ownedProvinces, countryPop } from './sim.js';
+
+const $ = (s) => document.querySelector(s);
+export const sel = new Set();
+let open = null, pickObjective = null;
+
+export function initMilUI(G) {
+  if (G._milUI) return; G._milUI = true;
+  document.querySelectorAll('#dock [data-mil]').forEach(b => b.onclick = () => toggle(G, b.dataset.mil));
+  $('#mwin-close').onclick = () => toggle(G, null);
+  addEventListener('keydown', e => {
+    if (!G.S || e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+    const k = e.key.toLowerCase();
+    if (k === 'm') toggle(G, 'military'); if (k === 'g') toggle(G, 'diplomacy');
+    if (k === 'escape' && sel.size) { sel.clear(); G.labelsDirty = true; }
+    if (k === 'f' && sel.size) toggle(G, 'military', true);
+  });
+}
+function toggle(G, name, force) {
+  open = force ? name : (open === name ? null : name);
+  document.querySelectorAll('#dock [data-mil]').forEach(b => b.classList.toggle('on', b.dataset.mil === open));
+  $('#mwin').classList.toggle('hidden', !open);
+  refreshMil(G);
+}
+export function openDiplomacy(G, tag) { G.diploTarget = tag; toggle(G, 'diplomacy', true); }
+
+export function refreshMil(G) {
+  if (!open || !G.S) return;
+  const ae = document.activeElement; if (ae && ae.closest && ae.closest('#mwin') && (ae.tagName === 'SELECT' || ae.tagName === 'INPUT')) return;
+  const body = $('#mwin-body'); const sc = body.scrollTop;
+  if (open === 'military') { $('#mwin-title').textContent = 'Military'; body.innerHTML = militaryHTML(G); bindMilitary(G); }
+  if (open === 'diplomacy') { $('#mwin-title').textContent = 'Diplomacy'; body.innerHTML = diplomacyHTML(G); bindDiplomacy(G); }
+  body.scrollTop = sc;
+}
+const money = (G, n) => (n < 0 ? '-$' : '$') + G.fmt(Math.abs(n));
+const cname = (G, t) => G.countries[t]?.name || t;
+
+function militaryHTML(G) {
+  const S = G.S, tag = G.player, C = S.countries[tag];
+  const mine = Object.values(S.units).filter(u => u.tag === tag);
+  const prov = G.sel && S.provinces[G.sel]?.controller === tag ? G.sel : S.capitals[tag];
+  let h = `<div class="note">Recruit in: <b>${G.esc(G.prov[prov].name)}</b> (select one of your provinces to change). Manpower: <b>${G.fmt(C.manpower)}</b> · Fuel ${Math.round((C.fuel ?? 1) * 100)}% · Readiness ${Math.round((C.readiness ?? 1) * 100)}%</div><div class="builds">`;
+  for (const [k, U] of Object.entries(MIL.UNITS)) { const c = MIL.recruitCost(S, tag, k, false); h += `<button class="bb" data-rec="${k}" title="${G.esc(`${U.men.toLocaleString()} ${k === 'tank' ? 'tanks' : k === 'artillery' || k === 'antiair' ? 'guns' : 'men'} · ${c.manpower.toLocaleString()} manpower · ${c.days} days · upkeep ${money(G, U.upkeep)}/5d${Object.keys(c.res).length ? ' · ' + Object.entries(c.res).map(([r, a]) => a + ' ' + r).join(', ') : ''}`)}">${U.icon} ${U.name}<small>${money(G, c.money)}</small></button>`; }
+  for (const [k, A] of Object.entries(MIL.AIR)) { const c = MIL.recruitCost(S, tag, k, true, 5); h += `<button class="bb" data-air="${k}" title="${G.esc(`5 aircraft · needs an Airport · ${c.days} days · ${Object.entries(c.res).map(([r, a]) => a + ' ' + r).join(', ')}`)}">✈ 5 ${A.name}s<small>${money(G, c.money)}</small></button>`; }
+  h += `</div>`;
+  if (C.recruits.length) h += `<h4>Training</h4>` + C.recruits.map(r => `<div class="qi"><span>${r.air ? r.count + ' ' + MIL.AIR[r.type].name + 's' : MIL.UNITS[r.type].name}</span><small>${G.esc(G.prov[r.prov].name)}</small><div class="bar"><i style="width:${Math.round(100 * (1 - r.days / r.total))}%"></i></div><small>${r.days} days</small></div>`).join('');
+  // selection
+  h += `<h4>Selected (${sel.size})</h4>`;
+  if (sel.size) {
+    const enemies = new Set(); for (const w of S.wars) { if (w.att.includes(tag)) w.def.forEach(t => enemies.add(t)); if (w.def.includes(tag)) w.att.forEach(t => enemies.add(t)); }
+    const neigh = new Set(); for (const p of ownedProvinces(S, tag)) for (const a of G.meta.provinces[p.id - 1].adj) { const o = S.provinces[a].owner; if (o !== tag) neigh.add(o); }
+    const opts = [...new Set([...enemies, ...neigh])].filter(t => S.countries[t]?.alive);
+    h += `<div class="row2"><select id="front-enemy">${opts.map(t => `<option value="${t}">${G.esc(cname(G, t))}${enemies.has(t) ? ' (war)' : ''}</option>`).join('')}</select><button class="bb" id="mk-front">Assign front line</button></div>
+      <div class="note">Right-click a province on the map to move the selected divisions there.</div>`;
+  } else h += `<div class="note">Click a division counter on the map (Shift+drag to box-select).</div>`;
+  // fronts
+  const fronts = Object.values(S.fronts).filter(f => f.tag === tag);
+  h += `<h4>Armies on front lines (${fronts.length})</h4>`;
+  for (const f of fronts) {
+    const us = f.units.map(id => S.units[id]).filter(Boolean);
+    const str = us.reduce((s, u) => s + u.str, 0) / Math.max(1, us.length), org = us.reduce((s, u) => s + u.org, 0) / Math.max(1, us.length);
+    h += `<div class="front"><div><b>Front vs ${G.esc(cname(G, f.enemy))}</b> · ${us.length} divisions · Str ${Math.round(str * 100)}% · Org ${Math.round(org * 100)}%</div>
+      <div class="lv"><button data-off="${f.id}" class="${f.offensive ? 'on' : ''}">${f.offensive ? '⚔ Offensive ON' : 'Hold the line'}</button><button data-obj="${f.id}">${f.objective ? 'Objective: ' + G.esc(G.prov[f.objective].name) : 'Set objective'}</button><button data-selfront="${f.id}">Select</button><button data-delfront="${f.id}">Disband</button></div></div>`;
+  }
+  // overview
+  const count = {}; for (const u of mine) count[u.type] = (count[u.type] || 0) + 1;
+  const airs = Object.values(S.air).filter(a => a.tag === tag);
+  h += `<h4>Forces</h4>` + Object.entries(count).map(([k, n]) => `<div class="er"><span>${MIL.UNITS[k].icon} ${MIL.UNITS[k].name}</span><b>${n} divisions</b></div>`).join('') +
+    airs.map(a => `<div class="er"><span>✈ ${MIL.AIR[a.type].name}s at ${G.esc(G.prov[a.base].name)}</span><b>${a.count}</b></div>`).join('') +
+    `<div class="er"><span>Military Power</span><b>${Math.floor(C.mp)}</b></div><div class="er"><span>War Exhaustion</span><b>${C.warExhaustion.toFixed(1)}%</b></div><div class="er"><span>Losses</span><b>${G.fmt(C.lossesMen || 0)} men</b></div>`;
+  // doctrine
+  h += `<h4>Land Doctrine</h4><div class="lv">` + Object.entries(MIL.LAND_DOCTRINES).filter(([k]) => k !== 'none').map(([k, d]) => `<button data-doc="${k}" class="${C.doctrine === k ? 'on' : ''}" title="${G.esc(d.desc)}">${d.name}</button>`).join('') +
+    `</div><div class="ld">${C.doctrine && C.doctrine !== 'none' ? G.esc(MIL.LAND_DOCTRINES[C.doctrine].desc) : 'First doctrine is free; switching later costs 500 Military Power.'}</div>`;
+  return h;
+}
+function bindMilitary(G) {
+  const S = G.S, tag = G.player, C = S.countries[tag];
+  const prov = G.sel && S.provinces[G.sel]?.controller === tag ? G.sel : S.capitals[tag];
+  document.querySelectorAll('#mwin [data-rec]').forEach(b => b.onclick = () => { const e = MIL.recruit(S, tag, b.dataset.rec, prov, false); if (e) flash(b, e); else { refreshMil(G); G.updateTop(); } });
+  document.querySelectorAll('#mwin [data-air]').forEach(b => b.onclick = () => { const e = MIL.recruit(S, tag, b.dataset.air, prov, true, 5); if (e) flash(b, e); else { refreshMil(G); G.updateTop(); } });
+  $('#mk-front') && ($('#mk-front').onclick = () => { const en = $('#front-enemy').value; if (!en) return; MIL.createFront(S, tag, [...sel], en); sel.clear(); G.labelsDirty = true; refreshMil(G); });
+  document.querySelectorAll('#mwin [data-off]').forEach(b => b.onclick = () => { const f = S.fronts[b.dataset.off]; if (!f) return; if (!MIL.atWar(S, tag, f.enemy)) return flash(b, 'Not at war'); f.offensive = !f.offensive; refreshMil(G); });
+  document.querySelectorAll('#mwin [data-obj]').forEach(b => b.onclick = () => { pickObjective = +b.dataset.obj; flash(b, 'Right-click a province'); });
+  document.querySelectorAll('#mwin [data-selfront]').forEach(b => b.onclick = () => { sel.clear(); for (const id of S.fronts[b.dataset.selfront].units) sel.add(id); G.labelsDirty = true; refreshMil(G); });
+  document.querySelectorAll('#mwin [data-delfront]').forEach(b => b.onclick = () => { const f = S.fronts[b.dataset.delfront]; for (const id of f.units) if (S.units[id]) S.units[id].front = null; delete S.fronts[f.id]; refreshMil(G); });
+  document.querySelectorAll('#mwin [data-doc]').forEach(b => b.onclick = () => {
+    const k = b.dataset.doc; if (C.doctrine === k) return;
+    const cost = C.doctrine && C.doctrine !== 'none' ? 500 : 0; if (C.mp < cost) return flash(b, 'Needs 500 MP');
+    C.mp -= cost; C.doctrine = k; refreshMil(G); G.updateTop();
+  });
+}
+
+function diplomacyHTML(G) {
+  const S = G.S, tag = G.player;
+  let h = '';
+  if (S.peaceOffers.length) h += `<h4>Peace offers</h4>` + S.peaceOffers.map((o, i) => `<div class="front"><b>${G.esc(cname(G, o.from))}</b> offers a white peace <div class="lv"><button data-pacc="${i}">Accept</button><button data-prej="${i}">Decline</button></div></div>`).join('');
+  const wars = S.wars.filter(w => w.att.includes(tag) || w.def.includes(tag));
+  h += `<h4>Your wars (${wars.length})</h4>` + (wars.length ? wars.map(w => { const side = w.att.includes(tag) ? 'att' : 'def'; const other = side === 'att' ? 'def' : 'att'; return `<div class="front"><b>${w[side].map(t => G.esc(cname(G, t))).join(', ')}</b> vs <b>${w[other].map(t => G.esc(cname(G, t))).join(', ')}</b><div class="lv"><button data-peace="${w.id}">Offer white peace</button></div></div>`; }).join('') : '<div class="note">You are at peace.</div>');
+  const just = S.justify.filter(j => j.tag === tag);
+  if (just.length) h += `<h4>War goals</h4>` + just.map(j => `<div class="er"><span>${j.kind} vs ${G.esc(cname(G, j.target))}</span><b>${j.done ? '<button class="bb" data-declare="' + j.target + '">Declare war</button>' : j.days + ' days'}</b></div>`).join('');
+  const t = G.diploTarget;
+  if (t && t !== tag && S.countries[t]) {
+    const C = S.countries[t]; const al = [...MIL.allies(S, t)].filter(x => S.countries[x]?.alive);
+    h += `<h4>${G.esc(cname(G, t))}</h4><div class="er"><span>Ideology</span><b>${G.esc(C.ideology)}</b></div><div class="er"><span>Population</span><b>${G.fmt(countryPop(S, t))}</b></div>
+      <div class="er"><span>Military strength</span><b>${Math.round(power(S, t) / Math.max(1, power(S, tag)) * 100)}% of yours</b></div>
+      <div class="er"><span>Personality</span><b>${S.showAI && C.ai ? PERSONALITIES[C.ai.personality].name : 'Unknown'}</b></div>
+      <div class="er"><span>Allies</span><b>${al.length ? al.slice(0, 8).map(x => G.esc(cname(G, x))).join(', ') + (al.length > 8 ? '…' : '') : 'None'}</b></div>
+      <div class="er"><span>Justification time</span><b>${MIL.justifyDays(S, t)} days</b></div>`;
+    if (!MIL.atWar(S, tag, t)) h += `<div class="lv"><button data-just="Conquest" title="25 Political Power">Justify: Conquest</button><button data-just="Subjugate" title="40 Political Power">Justify: Subjugate</button><button data-just="Liberation" title="40 Political Power">Justify: Liberation</button></div>`;
+  } else h += `<div class="note">Click a foreign province, then “Diplomacy” in its panel, to act on that country.</div>`;
+  h += `<h4>Options</h4><label class="diff"><span>Show AI personalities</span><input type="checkbox" id="show-ai" ${S.showAI ? 'checked' : ''}></label>`;
+  return h;
+}
+function bindDiplomacy(G) {
+  const S = G.S, tag = G.player;
+  document.querySelectorAll('#mwin [data-just]').forEach(b => b.onclick = () => { const e = MIL.startJustify(S, tag, G.diploTarget, b.dataset.just); if (e) flash(b, e); else { G.log(`Justifying a war goal against ${cname(G, G.diploTarget)}`); refreshMil(G); G.updateTop(); } });
+  document.querySelectorAll('#mwin [data-declare]').forEach(b => b.onclick = () => { const e = MIL.declareWar(S, tag, b.dataset.declare, G.log); if (e) flash(b, e); refreshMil(G); G.refreshOwners(); });
+  document.querySelectorAll('#mwin [data-peace]').forEach(b => b.onclick = () => {
+    const w = S.wars.find(x => x.id === +b.dataset.peace); if (!w) return;
+    const side = w.att.includes(tag) ? 'att' : 'def'; const other = side === 'att' ? 'def' : 'att'; const L = S.countries[w[other][0]];
+    const ours = w[side].reduce((s, t) => s + power(S, t), 0), theirs = w[other].reduce((s, t) => s + power(S, t), 0);
+    if (L.warExhaustion > 18 || theirs < ours * 0.9) { MIL.endWar(S, w, null, G.meta, G.log); G.refreshOwners(); } else flash(b, 'Refused');
+    refreshMil(G);
+  });
+  document.querySelectorAll('#mwin [data-pacc]').forEach(b => b.onclick = () => { const o = S.peaceOffers[+b.dataset.pacc]; const w = S.wars.find(x => x.id === o.war); if (w) MIL.endWar(S, w, null, G.meta, G.log); S.peaceOffers.splice(+b.dataset.pacc, 1); G.refreshOwners(); refreshMil(G); });
+  document.querySelectorAll('#mwin [data-prej]').forEach(b => b.onclick = () => { S.peaceOffers.splice(+b.dataset.prej, 1); refreshMil(G); });
+  $('#show-ai') && ($('#show-ai').onchange = (e) => { S.showAI = e.target.checked; refreshMil(G); });
+}
+function flash(b, t) { const o = b.innerHTML; b.textContent = t; b.classList.add('err'); setTimeout(() => { b.innerHTML = o; b.classList.remove('err'); }, 1300); }
+
+// ---------- map interaction ----------
+export function counterAt(G, sx, sy) { for (const c of (G._counters || [])) if (sx >= c.x && sx <= c.x + c.w && sy >= c.y && sy <= c.y + c.h) return c; return null; }
+export function milLeftClick(G, sx, sy, shift) {
+  const c = counterAt(G, sx, sy); if (!c) return false;
+  if (c.tag !== G.player) return false;
+  if (!shift) sel.clear();
+  for (const id of c.ids) sel.add(id);
+  G.labelsDirty = true; refreshMil(G); return true;
+}
+export function boxSelect(G, x0, y0, x1, y1) {
+  sel.clear();
+  for (const c of (G._counters || [])) if (c.tag === G.player && c.x + c.w / 2 >= Math.min(x0, x1) && c.x + c.w / 2 <= Math.max(x0, x1) && c.y + c.h / 2 >= Math.min(y0, y1) && c.y + c.h / 2 <= Math.max(y0, y1)) for (const id of c.ids) sel.add(id);
+  G.labelsDirty = true; refreshMil(G);
+}
+export function milRightClick(G, prov) {
+  const S = G.S; if (!S || !prov) return;
+  if (pickObjective) { const f = S.fronts[pickObjective]; if (f) f.objective = prov; pickObjective = null; refreshMil(G); return; }
+  if (!sel.size) return;
+  const n = MIL.orderMove(S, [...sel].filter(id => S.units[id]), prov);
+  if (!n) G.log('No route to that province (you need to be at war or have access)');
+  G.labelsDirty = true;
+}
+
+// ---------- drawing ----------
+export function drawUnits(G, c, toScreen) {
+  const S = G.S; if (!S) return;
+  const z = G.cam.zoom;
+  const groups = {};
+  for (const u of Object.values(S.units)) { const k = u.prov + ':' + u.tag; (groups[k] = groups[k] || { prov: u.prov, tag: u.tag, us: [] }).us.push(u); }
+  G._counters = [];
+  // movement arrows for selected / player units
+  c.lineWidth = 2;
+  for (const u of Object.values(S.units)) {
+    if (!u.path.length || (u.tag !== G.player && z < 0.6)) continue;
+    const a = G.prov[u.prov], b = G.prov[u.path[0]]; if (!a || !b) continue;
+    const [x1, y1] = toScreen(a.x, a.y), [x2, y2] = toScreen(b.x, b.y);
+    const t = Math.min(1, u.prog / Math.max(1, MIL.travelHours(S, u, u.prov, u.path[0])));
+    c.strokeStyle = u.tag === G.player ? (sel.has(u.id) ? 'rgba(120,230,120,.95)' : 'rgba(120,200,120,.6)') : 'rgba(230,90,80,.55)';
+    c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2); c.stroke();
+    c.fillStyle = c.strokeStyle; c.beginPath(); c.arc(x1 + (x2 - x1) * t, y1 + (y2 - y1) * t, 3, 0, 7); c.fill();
+  }
+  // battles
+  for (const k in S.battles) {
+    const b = S.battles[k]; const p = G.prov[b.prov]; const [x, y] = toScreen(p.x, p.y);
+    c.font = '18px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillStyle = '#ffdf6b'; c.strokeStyle = '#000'; c.lineWidth = 3; c.strokeText('⚔', x, y - 26); c.fillText('⚔', x, y - 26);
+    const w = 40; c.fillStyle = '#000a'; c.fillRect(x - w / 2, y - 14, w, 5); c.fillStyle = '#7cc36b'; c.fillRect(x - w / 2, y - 14, w * (b.progress ?? 0.5), 5); c.fillStyle = '#d65a4a'; c.fillRect(x - w / 2 + w * (b.progress ?? 0.5), y - 14, w * (1 - (b.progress ?? 0.5)), 5);
+  }
+  if (z < 0.22) return;
+  const perProv = {};
+  for (const k in groups) { const g = groups[k]; (perProv[g.prov] = perProv[g.prov] || []).push(g); }
+  c.font = '600 11px Inter, Segoe UI, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+  for (const pid in perProv) {
+    const list = perProv[pid]; const p = G.prov[pid]; const [px, py] = toScreen(p.x, p.y);
+    if (px < -60 || py < -40 || px > innerWidth + 60 || py > innerHeight + 40) continue;
+    list.forEach((g, i) => {
+      const w = 34, h = 20, x = px - w / 2 + (i - (list.length - 1) / 2) * (w + 3), y = py + 6;
+      const col = G.countries[g.tag].color; const isSel = g.us.some(u => sel.has(u.id));
+      const mine = g.tag === G.player;
+      c.fillStyle = `rgb(${col})`; c.fillRect(x, y, w, h);
+      c.fillStyle = 'rgba(15,17,20,.85)'; c.fillRect(x + 7, y + 2, w - 9, h - 8);
+      c.lineWidth = isSel ? 2.5 : 1; c.strokeStyle = isSel ? '#9cff8a' : mine ? '#f2e6c8' : '#111'; c.strokeRect(x, y, w, h);
+      c.fillStyle = '#fff'; const n = g.us.length; const ic = MIL.UNITS[g.us[0].type].icon;
+      c.fillText(n > 1 ? String(n) : ic, x + 7 + (w - 9) / 2, y + 8);
+      const str = g.us.reduce((s, u) => s + u.str, 0) / n, org = g.us.reduce((s, u) => s + u.org, 0) / n;
+      c.fillStyle = '#000'; c.fillRect(x + 1, y + h - 5, w - 2, 4); c.fillStyle = '#7cc36b'; c.fillRect(x + 1, y + h - 5, (w - 2) * org, 2); c.fillStyle = '#e0b75e'; c.fillRect(x + 1, y + h - 3, (w - 2) * str, 2);
+      if (g.us.some(u => !u.supplied && u.supplied !== undefined)) { c.fillStyle = '#ff5a4a'; c.fillText('!', x + w + 4, y + 6); }
+      if (g.us.some(u => u.siege > 0)) { c.fillStyle = '#ffd35a'; c.fillText('⏳', x - 6, y + 6); }
+      G._counters.push({ x, y, w, h, tag: g.tag, ids: g.us.map(u => u.id), prov: +pid });
+    });
+  }
+}

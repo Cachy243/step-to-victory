@@ -1,0 +1,155 @@
+// Step to Victory - AI with HOI4-style strategies and random personalities
+import { ownedProvinces, countryPop, aiEconomy, startBuild } from './sim.js';
+import { UNITS, AIR, atWar, allies, startJustify, declareWar, endWar, createFront, borderProvinces, recruit, recruitCost } from './military.js';
+
+export const PERSONALITIES = {
+  conqueror: { name: 'Conqueror', aggression: 9, patience: 3, loyalty: 5, risk: 7, ambition: 9, army: 1.5 },
+  defensive: { name: 'Defensive', aggression: 2, patience: 7, loyalty: 7, risk: 2, ambition: 2, army: 1.2, forts: true },
+  industrial: { name: 'Industrialist', aggression: 4, patience: 9, loyalty: 6, risk: 4, ambition: 5, army: 0.8, econ: 1.5 },
+  opportunist: { name: 'Opportunist', aggression: 6, patience: 8, loyalty: 3, risk: 5, ambition: 7, army: 1.0, opportunist: true },
+  diplomat: { name: 'Diplomat', aggression: 3, patience: 6, loyalty: 9, risk: 3, ambition: 4, army: 1.0, pacts: true },
+  pacifist: { name: 'Pacifist', aggression: 1, patience: 9, loyalty: 6, risk: 1, ambition: 1, army: 0.6, econ: 1.3 },
+  revanchist: { name: 'Revanchist', aggression: 7, patience: 5, loyalty: 6, risk: 6, ambition: 6, army: 1.3, claims: true },
+};
+// national objectives / old rivalries (2019)
+export const CLAIMS = { TUR: ['CYP', 'GRC', 'SYR'], GRC: ['TUR', 'NCY'], SRB: ['XKX', 'BIH'], RUS: ['UKR', 'GEO', 'EST', 'LVA', 'LTU'], UKR: ['RUS'], ARM: ['AZE'], AZE: ['ARM'],
+  ISR: ['PSE', 'SYR', 'LBN'], SYR: ['ISR', 'TUR'], IRQ: ['KWT', 'SYR'], MAR: ['DZA'], DZA: ['MAR'], EGY: ['LBY'], LBY: ['TUN', 'EGY'], CYP: ['NCY'], NCY: ['CYP'],
+  HUN: ['ROU', 'SVK', 'SRB'], ROU: ['MDA', 'HUN'], ALB: ['XKX', 'MKD'], BGR: ['MKD'], DEU: ['POL', 'AUT', 'CZE'], ITA: ['MLT', 'SVN', 'ALB'], ESP: ['PRT', 'AND'], FRA: ['MCO', 'BEL', 'AND'], GBR: ['IRL'] };
+
+function rngFor(tag, seed) { let s = [...tag].reduce((a, c) => a * 31 + c.charCodeAt(0), seed) >>> 0; return () => (s = (s * 1664525 + 1013904223) >>> 0) / 4294967296; }
+
+export function initAI(S, seed = Date.now() % 100000) {
+  S.aiSeed = seed;
+  const keys = Object.keys(PERSONALITIES);
+  for (const tag in S.countries) {
+    if (tag === S.player) continue;
+    const R = rngFor(tag, seed); const C = S.countries[tag];
+    let pick = keys[Math.floor(R() * keys.length)];
+    if (['VAT', 'MCO', 'SMR', 'LIE', 'AND'].includes(tag) && R() < 0.8) pick = 'pacifist';
+    const P = PERSONALITIES[pick];
+    const j = (v) => Math.max(1, Math.min(10, Math.round(v + (R() - 0.5) * 4)));
+    C.ai = { personality: pick, aggression: j(P.aggression), patience: j(P.patience), loyalty: j(P.loyalty), risk: j(P.risk), ambition: j(P.ambition), next: Math.floor(R() * 5), memory: {} };
+  }
+}
+export function power(S, tag) {
+  let p = 0;
+  for (const u of Object.values(S.units)) if (u.tag === tag) { const U = UNITS[u.type]; p += (U.soft + U.def + U.brk * 0.5) * u.str; }
+  for (const a of Object.values(S.air)) if (a.tag === tag) p += a.count * (AIR[a.type].air + AIR[a.type].ground) * 0.3;
+  return p + 1;
+}
+function neighbours(S, tag) {
+  const out = new Set();
+  for (const id in S.provinces) { const P = S.provinces[id]; if (P.owner !== tag) continue; for (const a of S.meta.provinces[id - 1].adj) { const o = S.provinces[a].owner; if (o !== tag && S.countries[o]?.alive) out.add(o); } }
+  return [...out];
+}
+function enemies(S, tag) { const out = new Set(); for (const w of S.wars) { if (w.att.includes(tag)) w.def.forEach(t => out.add(t)); if (w.def.includes(tag)) w.att.forEach(t => out.add(t)); } return [...out]; }
+
+// runs once per in-game day for a few countries (staggered)
+export function aiDaily(S, day, log) {
+  for (const tag in S.countries) {
+    const C = S.countries[tag]; if (!C.alive || tag === S.player || !C.ai) continue;
+    if ((day + C.ai.next) % 5 !== 0) continue;
+    aiEconomy(S, S.meta, tag);
+    aiMilitary(S, tag);
+    aiWar(S, tag, log);
+  }
+}
+
+function aiMilitary(S, tag) {
+  const C = S.countries[tag], A = C.ai, P = PERSONALITIES[A.personality];
+  const pop = countryPop(S, tag);
+  const myUnits = Object.values(S.units).filter(u => u.tag === tag);
+  const threat = enemies(S, tag).reduce((s, e) => s + power(S, e), 0) / Math.max(1, power(S, tag));
+  const target = Math.round(Math.max(2, pop / 2.2e6) * P.army * (1 + A.aggression / 20) * (C.atWar ? 1.6 + Math.min(1, threat * 0.3) : 1));
+  const L = C.last; const bal = L ? L.balance : 0;
+  if (myUnits.length < target && C.recruits.length < 4 && (bal > 0 || C.atWar) && C.treasury > 15e6) {
+    const cap = S.capitals[tag]; let at = S.provinces[cap]?.controller === tag ? cap : ownedProvinces(S, tag).find(p => p.controller === tag)?.id;
+    if (at) {
+      const tanks = myUnits.filter(u => u.type === 'tank').length, arts = myUnits.filter(u => u.type === 'artillery').length;
+      let type = 'infantry';
+      if (tanks < myUnits.length * 0.2 && (C.stock['Motor Parts'] || 0) >= 1 && (C.stock.Steel || 0) >= 0.25) type = 'tank';
+      else if (arts < myUnits.length * 0.12 && C.treasury > 40e6) type = 'artillery';
+      if (recruit(S, tag, type, at, false) && type !== 'infantry') recruit(S, tag, 'infantry', at, false);
+    }
+  }
+  // air force
+  const airport = ownedProvinces(S, tag).find(p => p.airport && p.controller === tag);
+  if (airport && C.treasury > 60e6 && bal > 0 && (C.stock['Aircraft Parts'] || 0) >= 5 && C.recruits.filter(r => r.air).length < 1) recruit(S, tag, Math.random() < 0.6 ? 'fighter' : 'attacker', airport.id, true, 5);
+  // demobilise a bit in long peace with a deficit
+  if (!C.atWar && bal < 0 && myUnits.length > 3 && C.treasury < 0) { const u = myUnits.find(u => u.type !== 'infantry') || myUnits[0]; delete S.units[u.id]; }
+  // forts for defensive personalities on threatened borders
+  if (P.forts && C.treasury > 50e6 && (C.stock.Steel || 0) >= 2) {
+    const threatProv = ownedProvinces(S, tag).find(p => p.fort < 3 && S.meta.provinces[p.id - 1].adj.some(a => S.provinces[a].owner !== tag));
+    if (threatProv) startBuild(S, tag, threatProv, 'fort');
+  }
+  // fronts during war
+  const ens = enemies(S, tag);
+  if (!ens.length) { for (const u of myUnits) if (u.front) u.front = null; for (const f of Object.values(S.fronts)) if (f.tag === tag) delete S.fronts[f.id]; return; }
+  const active = ens.filter(e => borderProvinces(S, tag, e).length);
+  if (!active.length) return;
+  const free = myUnits.filter(u => !u.front || !S.fronts[u.front]);
+  for (let i = 0; i < active.length; i++) {
+    const e = active[i];
+    let f = Object.values(S.fronts).find(f => f.tag === tag && f.enemy === e);
+    const share = free.filter((_, k) => k % active.length === i).map(u => u.id);
+    if (!f && share.length) f = createFront(S, tag, share, e);
+    else if (f && share.length) { for (const id of share) { S.units[id].front = f.id; f.units.push(id); } }
+    if (f) {
+      const ratio = power(S, tag) / Math.max(1, power(S, e));
+      const need = 1.45 - A.aggression * 0.04 - A.risk * 0.03;
+      f.offensive = ratio > need || (f.offensive && ratio > need - 0.25);
+      f.aggr = 0.8 + A.aggression * 0.04;
+      f.objective = S.capitals[e];
+    }
+  }
+}
+
+function aiWar(S, tag, log) {
+  const C = S.countries[tag], A = C.ai, P = PERSONALITIES[A.personality];
+  const myP = power(S, tag);
+  // peace
+  for (const w of S.wars) {
+    const mine = w.att.includes(tag) ? 'att' : w.def.includes(tag) ? 'def' : null; if (!mine) continue;
+    if (w[mine][0] !== tag) continue; // only war leaders sign peace
+    const other = mine === 'att' ? 'def' : 'att';
+    const ourP = w[mine].reduce((s, t) => s + power(S, t), 0), theirP = w[other].reduce((s, t) => s + power(S, t), 0);
+    const tired = C.warExhaustion > 30 + A.patience * 3 || (ourP < theirP * 0.4 && C.warExhaustion > 10);
+    const days = (S.time - w.start) / 864e5;
+    if (tired && days > 60) {
+      const leader = w[other][0];
+      if (leader === S.player) { if (!S.peaceOffers.some(o => o.war === w.id)) { S.peaceOffers.push({ war: w.id, from: tag }); log(`${tag} offers you a white peace`, tag); } }
+      else { const L = S.countries[leader]; if (L.warExhaustion > 20 || theirP < ourP * 1.3) endWar(S, w, null, S.meta, log); }
+    }
+  }
+  if (C.atWar && P.aggression < 8) return;
+  if (S.wars.some(w => w.att.includes(tag) || w.def.includes(tag)) && A.ambition < 8) return;
+  // declare when justified
+  const ready = S.justify.find(j => j.tag === tag && j.done);
+  if (ready) {
+    const tP = power(S, ready.target) + [...allies(S, ready.target)].reduce((s, t) => s + power(S, t) * (S.countries[t]?.ai?.loyalty ?? 6) / 10, 0);
+    if (myP > tP * (1.35 - A.risk * 0.06)) declareWar(S, tag, ready.target, log);
+    else if (Math.random() < 0.05) S.justify = S.justify.filter(j => j !== ready);
+    return;
+  }
+  if (S.justify.some(j => j.tag === tag)) return;
+  // choose a target
+  if (S.day < 45) return; // peaceful start
+  const demo = C.ideology === 'Democracy' || C.ideology === 'Liberalism';
+  const chance = (A.aggression + A.ambition) / 1100 * (demo ? 0.45 : 1) * (S.difficulty === 'Hard' ? 1.3 : S.difficulty === 'Easy' ? 0.7 : 1);
+  if (Math.random() > chance) return;
+  const bloc = (S.blocs?.EU || []);
+  const cands = neighbours(S, tag).filter(t => !allies(S, tag).has(t) && !atWar(S, tag, t) && !(bloc.includes(tag) && bloc.includes(t)));
+  let best = null, bs = 0;
+  const totalPop = Object.keys(S.countries).reduce((s, t) => s + (S.countries[t].alive ? countryPop(S, t) : 0), 0);
+  for (const t of cands) {
+    const tP = power(S, t) + [...allies(S, t)].reduce((s, x) => s + power(S, x) * 0.5, 0);
+    let sc = myP / tP;
+    if ((CLAIMS[tag] || []).includes(t)) sc *= P.claims ? 2.2 : 1.4;
+    if (P.opportunist && S.countries[t].atWar) sc *= 2;
+    if (countryPop(S, t) / totalPop > 0.18) sc *= 1.5; // coalition against a superpower
+    if (t === S.player && S.difficulty === 'Hard') sc *= 1.2;
+    if (A.memory[t]) sc *= 1.3;
+    if (sc > bs) { bs = sc; best = t; }
+  }
+  if (best && bs > 1.6 - A.risk * 0.07) { if (!startJustify(S, tag, best, 'Conquest') && best === S.player) log(`${tag} started justifying a war against you!`, tag); }
+}

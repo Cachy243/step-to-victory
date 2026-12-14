@@ -11,7 +11,7 @@ export function newGame(meta, playerTag, difficulty) {
     const capital = meta.countries.find(c => c.tag === p.tag).capital === p.id;
     let tier = (START_TIER[p.tag] || 1) + (capital ? 1 : 0);
     if (p.pop < 150000) tier = Math.max(1, tier - 1);
-    S.provinces[p.id] = { id: p.id, owner: p.tag, controller: p.tag, pop: p.pop, tier: Math.min(8, tier), infra: Math.min(10, tier), factories: [], mine: false, institute: false, fort: 0, deposits: {} };
+    S.provinces[p.id] = { id: p.id, owner: p.tag, controller: p.tag, pop: p.pop, tier: Math.min(8, tier), infra: Math.min(10, tier), factories: [], mine: false, institute: false, airport: capital || p.pop > 2e6, fort: 0, deposits: {} };
   }
   // distribute deposits
   const byTag = {};
@@ -128,6 +128,10 @@ export function computeTick(S, meta, tag, dry = false) {
     if (t < 0) { const a = Math.min(-t, Math.max(0, stock[r])); stock[r] -= a; cons[r] += a; income.trade += a * PRICE[r] * (S.priceMult?.[r] || 1); }
     else { const cost = t * PRICE[r] * BUY_MULT * (S.priceMult?.[r] || 1); stock[r] += t; prod[r] += t; expense.trade += cost; }
   }
+  // military fuel
+  const oilNeed = C.armyOil || 0;
+  const oilUse = Math.min(oilNeed, Math.max(0, stock.Oil)); stock.Oil -= oilUse; cons.Oil += oilUse;
+  const fuel = oilNeed > 0 ? oilUse / oilNeed : 1;
   // tax
   const stabF = 0.75 + 0.5 * (C.stability / 100);
   const conscTax = CONSC[C.conscription].tax;
@@ -141,7 +145,7 @@ export function computeTick(S, meta, tag, dry = false) {
   expense.buildings = provs.reduce((a, p) => a + p.fort * 150000 + (p.institute ? 200000 : 0), 0);
   const totalIn = income.tax + income.resources + income.trade + income.market;
   const totalOut = expense.laws + expense.trade + expense.military + expense.buildings;
-  const res = { income, expense, balance: totalIn - totalOut, prod, cons, stock, cgNeed, cgMet, mods, factoryStatus, diamondOk };
+  const res = { fuel, income, expense, balance: totalIn - totalOut, prod, cons, stock, cgNeed, cgMet, mods, factoryStatus, diamondOk };
   if (dry) return res;
   // apply
   C.treasury += res.balance;
@@ -161,7 +165,8 @@ export function computeTick(S, meta, tag, dry = false) {
   for (const p of provs) if (p.controller === p.owner) p.pop = Math.round(p.pop * (1 + growth / 2));
   const mmax = maxManpower(S, tag);
   C.manpower = Math.min(mmax, C.manpower + mmax * 0.04 * (1 + (mods.manpowerIncrease || 0)) * (C.stability / 100 + 0.5));
-  C.last = { income, expense, balance: res.balance, prod, cons, cgNeed, cgMet, factoryStatus, diamondOk, ppGain };
+  C.fuel = fuel; C.readiness = ECON_LAWS.military.mods[C.econ.military].readiness * (C.treasury < 0 ? 0.8 : 1);
+  C.last = { fuel, income, expense, balance: res.balance, prod, cons, cgNeed, cgMet, factoryStatus, diamondOk, ppGain };
   return res;
 }
 function sumDeposit(provs, r) { let a = 0; for (const p of provs) a += p.deposits[r] || 0; return a; }
@@ -172,6 +177,8 @@ export function buildCost(S, tag, prov, kind) {
   if (kind === 'factory') return BUILD.factory.cost;
   if (kind === 'mine') return BUILD.mine.cost;
   if (kind === 'institute') return BUILD.institute.cost;
+  if (kind === 'airport') return BUILD.airport.cost;
+  if (kind === 'fort') return Math.round(BUILD.fort.cost * (1 + prov.fort * 0.5) * (1 + (C.fortCostMod || 0)));
   if (kind === 'infrastructure') return Math.round((4e6 + prov.pop * 1.5) * prov.infra * 0.6 * (1 + (mods.infraCost || 0)));
   if (kind === 'develop') return Math.round(7.5 * Math.max(prov.pop, 2e5) * prov.tier * 0.9 * (1 + (mods.devCost || 0)));
   return 0;
@@ -185,6 +192,8 @@ export function canBuild(S, tag, prov, kind, sub) {
   if (kind === 'mine') { if (prov.mine || queued.some(q => q.kind === 'mine')) return 'Already has a mine'; if (!Object.keys(prov.deposits).length) return 'No natural resources here'; }
   if (kind === 'infrastructure') { if (prov.infra >= 10 || queued.some(q => q.kind === 'infrastructure')) return prov.infra >= 10 ? 'Max level' : 'Already building'; }
   if (kind === 'develop') { if (prov.tier >= 8 || queued.some(q => q.kind === 'develop')) return prov.tier >= 8 ? 'Max tier' : 'Already developing'; }
+  if (kind === 'airport') { if (prov.airport || queued.some(q => q.kind === 'airport')) return 'Already has an airport'; if (prov.pop < (C.doctrineAir === 'mass' ? 250000 : 500000)) return 'Needs 500K population'; }
+  if (kind === 'fort') { if (prov.fort >= 5 || queued.some(q => q.kind === 'fort')) return prov.fort >= 5 ? 'Max level' : 'Already building'; if ((C.stock.Steel || 0) < 2) return 'Needs 2 Steel'; }
   if (kind === 'institute') { if (prov.institute || queued.some(q => q.kind === 'institute')) return 'Already has one'; if (prov.pop < 500000) return 'Needs 500K population'; }
   const cost = buildCost(S, tag, prov, kind);
   if (C.treasury < cost) return 'Not enough money';
@@ -193,7 +202,7 @@ export function canBuild(S, tag, prov, kind, sub) {
 export function startBuild(S, tag, prov, kind, sub) {
   const why = canBuild(S, tag, prov, kind, sub); if (why) return why;
   const C = S.countries[tag]; const cost = buildCost(S, tag, prov, kind);
-  C.treasury -= cost;
+  C.treasury -= cost; if (kind === 'fort') C.stock.Steel -= 2;
   const speed = 1 + (prov.infra - 1) / 9 * 0.5;
   C.queue.push({ prov: prov.id, kind, sub, days: Math.round(BUILD[kind].days / speed), total: Math.round(BUILD[kind].days / speed), cost });
   return null;
@@ -205,6 +214,8 @@ function finishBuild(S, tag, q) {
   if (q.kind === 'infrastructure') p.infra = Math.min(10, p.infra + 1);
   if (q.kind === 'develop') p.tier = Math.min(8, p.tier + 1);
   if (q.kind === 'institute') p.institute = true;
+  if (q.kind === 'airport') p.airport = true;
+  if (q.kind === 'fort') p.fort = Math.min(5, p.fort + 1);
   if (tag === S.player) S.log.push({ t: S.time, msg: `${BUILD[q.kind].name}${q.sub ? ' (' + FACTORIES[q.sub].name + ')' : ''} completed` });
 }
 
