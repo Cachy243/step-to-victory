@@ -119,8 +119,11 @@ function diplomacyHTML(G) {
       <div class="er"><span>Allies</span><b>${al.length ? al.slice(0, 8).map(x => G.esc(cname(G, x))).join(', ') + (al.length > 8 ? '…' : '') : 'None'}</b></div>
       ${C.overlord ? `<div class="er"><span>Puppet of</span><b>${G.esc(cname(G, C.overlord))}</b></div>` : ''}
       <div class="er"><span>Justification time</span><b>${MIL.justifyDays(S, t)} days</b></div>`;
+    if (!MIL.atWar(S, tag, t)) h += `<div class="lv"><button data-ally title="50 Political Power — the AI decides based on its personality, ideology and threats">Propose alliance</button></div>`;
     if (!MIL.atWar(S, tag, t)) h += `<div class="lv"><button data-just="Conquest" title="25 Political Power — you keep the provinces you occupy">Justify: Conquest</button><button data-just="Subjugate" title="40 Political Power — the defeated country becomes your puppet and pays you 30% of its income">Justify: Subjugate</button><button data-just="Liberation" title="40 Political Power">Justify: Liberation</button></div>`;
   } else h += `<div class="note">Click a foreign province, then “Diplomacy” in its panel, to act on that country.</div>`;
+  const myAl = Object.entries(S.alliances).filter(([k, v]) => v.includes(tag));
+  h += `<h4>Your alliances</h4>` + (myAl.length ? myAl.map(([k, v]) => `<div class="er"><span>${G.esc(k.startsWith('Pact') ? 'Defensive pact' : k)}</span><b>${v.filter(x => x !== tag).slice(0, 10).map(x => G.esc(cname(G, x))).join(', ')}${v.length > 11 ? '…' : ''}</b></div>`).join('') + `<div class="lv"><button id="leave-al">Leave all alliances</button></div>` : '<div class="note">None.</div>');
   h += `<h4>Options</h4><label class="diff"><span>Show AI personalities</span><input type="checkbox" id="show-ai" ${S.showAI ? 'checked' : ''}></label>`;
   return h;
 }
@@ -137,6 +140,8 @@ function bindDiplomacy(G) {
   });
   document.querySelectorAll('#mwin [data-pacc]').forEach(b => b.onclick = () => { const o = S.peaceOffers[+b.dataset.pacc]; const w = S.wars.find(x => x.id === o.war); if (w) MIL.endWar(S, w, null, G.meta, G.log); S.peaceOffers.splice(+b.dataset.pacc, 1); G.refreshOwners(); refreshMil(G); });
   document.querySelectorAll('#mwin [data-prej]').forEach(b => b.onclick = () => { S.peaceOffers.splice(+b.dataset.prej, 1); refreshMil(G); });
+  document.querySelectorAll('#mwin [data-ally]').forEach(b => b.onclick = () => { const e = MIL.proposeAlliance(S, tag, G.diploTarget, power); if (e) flash(b, e); else G.log(`${cname(G, G.diploTarget)} accepted your alliance`); refreshMil(G); G.updateTop(); });
+  $('#leave-al') && ($('#leave-al').onclick = () => { MIL.leaveAlliances(S, tag); G.log('You left your alliances'); refreshMil(G); });
   $('#show-ai') && ($('#show-ai').onchange = (e) => { S.showAI = e.target.checked; refreshMil(G); });
 }
 function flash(b, t) { const o = b.innerHTML; b.textContent = t; b.classList.add('err'); setTimeout(() => { b.innerHTML = o; b.classList.remove('err'); }, 1300); }

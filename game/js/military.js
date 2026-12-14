@@ -141,8 +141,27 @@ export function allies(S, a) { const out = new Set(); for (const k in S.alliance
 function friendly(S, a, b) { if (a === b) return true; for (const w of S.wars) if ((w.att.includes(a) && w.att.includes(b)) || (w.def.includes(a) && w.def.includes(b))) return true; return false; }
 export function canEnter(S, tag, prov) { if (isSeaId(prov)) return true; const c = S.provinces[prov].controller; return c === tag || friendly(S, tag, c) || atWar(S, tag, c); }
 export function justifyDays(S, target, tag) { const p = countryPop(S, target); const m = (tag && S.countries[tag]._mods) || {}; return Math.max(5, Math.round((20 + Math.min(55, Math.sqrt(p / 1e6) * 6)) * Math.max(0.1, 1 + (m.justifyTime || 0)))); }
+export function proposeAlliance(S, tag, target, powerFn) {
+  if (allies(S, tag).has(target)) return 'Already allied';
+  if (atWar(S, tag, target)) return 'You are at war';
+  const C = S.countries[tag], T = S.countries[target]; if (C.pp < 50) return 'Needs 50 Political Power';
+  C.pp -= 50;
+  const A = T.ai || { personality: 'diplomat', loyalty: 6 };
+  const wing = (i) => ({ Socialism: 'L', Communism: 'L', Liberalism: 'C', Democracy: 'C', Nationalism: 'R', Fascism: 'R' }[i] || 'N');
+  let score = (A.personality === 'diplomat' ? 3 : A.personality === 'defensive' ? 2 : A.personality === 'conqueror' ? -1 : 0) + (A.loyalty - 5) * 0.4;
+  if (wing(C.ideology) === wing(T.ideology)) score += 1.5;
+  if (S.justify.some(j => j.target === target)) score += 2; // threatened
+  for (const w of S.wars) if ((w.att.includes(target) || w.def.includes(target)) && !w.att.includes(tag) && !w.def.includes(tag)) score += 1;
+  if (powerFn) score += Math.min(2, Math.log2((powerFn(S, tag) + 1) / (powerFn(S, target) + 1)));
+  if (S.justify.some(j => j.tag === tag && j.target === target)) score -= 5;
+  if (score < 1.5) return 'Refused';
+  const key = 'Pact-' + (S.nextId++); S.alliances[key] = [tag, target];
+  return null;
+}
+export function leaveAlliances(S, tag) { let n = 0; for (const k in S.alliances) { if (S.alliances[k].includes(tag)) { S.alliances[k] = S.alliances[k].filter(t => t !== tag); n++; if (S.alliances[k].length < 2) delete S.alliances[k]; } } return n; }
 export function startJustify(S, tag, target, kind = 'Conquest') {
   if (S.justify.some(j => j.tag === tag && j.target === target)) return 'Already justifying';
+  if (allies(S, tag).has(target)) return 'You are allied — leave the alliance first';
   const C = S.countries[tag]; const cost = kind === 'Conquest' ? 25 : 40;
   if (C.pp < cost) return `Needs ${cost} Political Power`;
   C.pp -= cost; const d = justifyDays(S, target, tag);
