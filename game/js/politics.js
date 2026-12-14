@@ -211,7 +211,7 @@ export function newYear(S, R) { for (const tag in S.countries) { const C = S.cou
 export function aiPolitics(S, tag, R, personality) {
   const C = S.countries[tag]; const cap = 7;
   if (C.leaders.length < 4 && C.pp > 120 && C.candidates.length) {
-    const pref = { industrial: 'Economy', conqueror: 'Military', revanchist: 'Military', defensive: 'Military', diplomat: 'Government', pacifist: 'Economy', opportunist: 'Economy' }[personality];
+    const pref = { naval: 'Military', industrial: 'Economy', conqueror: 'Military', revanchist: 'Military', defensive: 'Military', diplomat: 'Government', pacifist: 'Economy', opportunist: 'Economy' }[personality];
     const c = C.candidates.sort((a, b) => (LEADERS[b.key].cat === pref) - (LEADERS[a.key].cat === pref))[0];
     if (C.pp >= c.cost) { C.pp -= c.cost; C.leaders.push(c); C.candidates = C.candidates.filter(x => x !== c); }
   }

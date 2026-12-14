@@ -121,7 +121,7 @@ export function aiResearch(C, personality) {
   C.techQueue = C.techQueue || [];
   if (C.techQueue.length >= 3) return;
   const pref = { conqueror: ['infantry', 'tank', 'support', 'economy'], defensive: ['infantry', 'support', 'political', 'economy'], industrial: ['economy', 'research', 'political'],
-    opportunist: ['economy', 'infantry', 'tank'], diplomat: ['political', 'economy', 'research'], pacifist: ['economy', 'political', 'research'], revanchist: ['infantry', 'tank', 'economy'] }[personality] || ['economy', 'infantry'];
+    opportunist: ['economy', 'infantry', 'tank'], diplomat: ['political', 'economy', 'research'], naval: ['naval', 'economy', 'aerial'], pacifist: ['economy', 'political', 'research'], revanchist: ['infantry', 'tank', 'economy'] }[personality] || ['economy', 'infantry'];
   for (const b of [...pref, ...Object.keys(BRANCHES)]) {
     for (const t of BRANCHES[b].techs) if (!available(C, t.id) && !C.techQueue.includes(t.id)) { C.techQueue.push(t.id); if (C.techQueue.length >= 3) return; break; }
   }

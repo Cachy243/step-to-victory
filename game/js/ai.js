@@ -15,6 +15,7 @@ export const PERSONALITIES = {
   diplomat: { name: 'Diplomat', aggression: 3, patience: 6, loyalty: 9, risk: 3, ambition: 4, army: 1.0, pacts: true },
   pacifist: { name: 'Pacifist', aggression: 1, patience: 9, loyalty: 6, risk: 1, ambition: 1, army: 0.6, econ: 1.3 },
   revanchist: { name: 'Revanchist', aggression: 7, patience: 5, loyalty: 6, risk: 6, ambition: 6, army: 1.3, claims: true },
+  naval: { name: 'Naval Power', aggression: 5, patience: 6, loyalty: 6, risk: 5, ambition: 6, army: 0.9, navy: 2.2 },
 };
 // national objectives / old rivalries (2019)
 export const CLAIMS = { TUR: ['CYP', 'GRC', 'SYR'], GRC: ['TUR', 'NCY'], SRB: ['XKX', 'BIH'], RUS: ['UKR', 'GEO', 'EST', 'LVA', 'LTU'], UKR: ['RUS'], ARM: ['AZE'], AZE: ['ARM'],
@@ -31,6 +32,7 @@ export function initAI(S, seed = Date.now() % 100000) {
     const R = rngFor(tag, seed); const C = S.countries[tag];
     let pick = keys[Math.floor(R() * keys.length)];
     if (['VAT', 'MCO', 'SMR', 'LIE', 'AND'].includes(tag) && R() < 0.8) pick = 'pacifist';
+    if (pick === 'naval' && !S.meta.provinces.some(p => p.tag === tag && (p.sea || []).length)) pick = 'defensive';
     const P = PERSONALITIES[pick];
     const j = (v) => Math.max(1, Math.min(10, Math.round(v + (R() - 0.5) * 4)));
     C.ai = { personality: pick, aggression: j(P.aggression), patience: j(P.patience), loyalty: j(P.loyalty), risk: j(P.risk), ambition: j(P.ambition), next: Math.floor(R() * 5), memory: {} };
@@ -109,9 +111,9 @@ function aiMilitary(S, tag) {
   // navy: coastal countries keep a small fleet
   const coastal = ownedProvinces(S, tag).filter(p => p.controller === tag && (S.meta.provinces[p.id - 1].sea || []).length);
   const fleetSize = Object.values(S.fleets).filter(f => f.tag === tag).reduce((s, f) => s + Object.values(f.ships).reduce((a, b) => a + b, 0), 0);
-  if (coastal.length && bal > (L?.income.tax || 0) * 0.15 && C.treasury > 80e6 && fleetSize < Math.min(14, coastal.length) && !C.recruits.some(r => r.ship)) {
+  if (coastal.length && bal > (L?.income.tax || 0) * 0.15 && C.treasury > 80e6 && fleetSize < Math.min(14 * (P.navy || 1), coastal.length * (P.navy || 1)) && !C.recruits.some(r => r.ship)) {
     const port = coastal.sort((a, b) => b.pop - a.pop)[0];
-    recruitShip(S, tag, C.treasury > 200e6 && Math.random() < 0.3 ? 'destroyer' : Math.random() < 0.3 ? 'submarine' : 'frigate', port.id, 1);
+    recruitShip(S, tag, P.navy && C.treasury > 300e6 && Math.random() < 0.25 ? 'battleship' : C.treasury > 200e6 && Math.random() < 0.3 ? 'destroyer' : Math.random() < 0.3 ? 'submarine' : 'frigate', port.id, 1);
   }
   // fronts during war
   const ens = enemies(S, tag);
@@ -124,7 +126,7 @@ function aiMilitary(S, tag) {
   }
   // naval invasion when an enemy cannot be reached over land
   const overseas = ens.filter(e => !borderProvinces(S, tag, e).length);
-  if (overseas.length && Math.random() < 0.25) {
+  if (overseas.length && Math.random() < (P.navy ? 0.5 : 0.25)) {
     const e = overseas[0];
     const targets = ownedProvinces(S, e).filter(p => p.controller === e && (S.meta.provinces[p.id - 1].sea || []).length);
     const free = myUnits.filter(u => !u.battle && !u.path.length && !isSeaId(u.prov) && (!u.front || !S.fronts[u.front]) && !UNITS[u.type].defensive);
