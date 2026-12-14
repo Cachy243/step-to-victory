@@ -163,9 +163,11 @@ export function startJustify(S, tag, target, kind = 'Conquest') {
   if (S.justify.some(j => j.tag === tag && j.target === target)) return 'Already justifying';
   if (allies(S, tag).has(target)) return 'You are allied — leave the alliance first';
   const C = S.countries[tag]; const cost = kind === 'Conquest' ? 25 : 40;
+  if (kind === 'Liberation' && !Object.values(S.provinces).some(p => p.owner === target && p.origin && p.origin !== target)) return 'They hold no conquered nations';
   if (C.pp < cost) return `Needs ${cost} Political Power`;
   C.pp -= cost; const d = justifyDays(S, target, tag);
-  S.justify.push({ tag, target, kind, days: d, total: d, done: false });
+  const dd = kind === 'Liberation' && (C.ideology === 'Democracy' || C.ideology === 'Liberalism') ? Math.max(3, Math.round(d * 0.1)) : d;
+  S.justify.push({ tag, target, kind, days: dd, total: dd, done: false });
   return null;
 }
 export function declareWar(S, tag, target, log) {
@@ -191,7 +193,15 @@ export function endWar(S, w, winner, meta, log) {
   // transfer occupied provinces: winner side keeps what it controls of the loser side
   const loserSide = winner === 'att' ? w.def : w.att; const winSide = winner === 'att' ? w.att : w.def;
   const subjugate = winner === 'att' && w.goal === 'Subjugate';
-  if (winner && !subjugate) for (const id in S.provinces) { const p = S.provinces[id]; if (loserSide.includes(p.owner) && winSide.includes(p.controller)) p.owner = p.controller; }
+  const liberation = winner === 'att' && w.goal === 'Liberation';
+  if (liberation) {
+    // free every nation the defender had conquered (all its provinces whose original owner is someone else)
+    const freed = new Set();
+    for (const id in S.provinces) { const p = S.provinces[id]; if (loserSide.includes(p.owner) && p.origin && p.origin !== p.owner && S.countries[p.origin]) { p.owner = p.origin; p.controller = p.origin; freed.add(p.origin); } }
+    for (const t of freed) { const C = S.countries[t]; C.alive = true; C.atWar = false; C.warExhaustion = 0; if (C.treasury < 20e6) C.treasury = 20e6; const cap = S.capitals[t]; if (S.provinces[cap]?.owner === t) addUnit(S, t, 'infantry', cap); }
+    if (freed.size) log && log(`Liberated: ${[...freed].join(', ')}`);
+  }
+  if (winner && !subjugate && !liberation) for (const id in S.provinces) { const p = S.provinces[id]; if (loserSide.includes(p.owner) && winSide.includes(p.controller)) p.owner = p.controller; }
   if (winner) {
     const wl = winSide[0];
     for (const t of loserSide) {
