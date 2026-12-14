@@ -330,12 +330,16 @@ function showMenu() {
   $('#btn-load').disabled = !hasSave();
   G.cam.zoom = 0.28; G.cam.x = 1650; G.cam.y = 1850; clampCam();
 }
-$('#btn-new').onclick = () => { $('#menu').classList.add('hidden'); $('#pick').classList.remove('hidden'); pickNation('ESP'); };
+$('#btn-new').onclick = () => {
+  $('#menu').classList.add('hidden'); $('#pick').classList.remove('hidden');
+  const l = $('#pick-list'); if (!l.options.length) { l.innerHTML = Object.values(G.countries).sort((a, b) => a.name.localeCompare(b.name)).map(c => `<option value="${c.tag}">${esc(c.name)}</option>`).join(''); l.onchange = () => { pickNation(l.value); const cp = G.prov[G.countries[l.value].capital]; G.cam.x = cp.x; G.cam.y = cp.y; clampCam(); }; }
+  pickNation('ESP');
+};
 $('#btn-quit').onclick = () => { try { window.pywebview?.api?.quit(); } catch (e) { } window.close(); };
 $('#btn-back').onclick = () => { $('#pick').classList.add('hidden'); showMenu(); };
 function pickNation(tag) {
   const c = G.countries[tag]; if (!c) return;
-  G.pickTag = tag;
+  G.pickTag = tag; if ($('#pick-list').value !== tag) $('#pick-list').value = tag;
   const cap = G.prov[c.capital];
   $('#pick-name').textContent = c.name;
   $('#pick-flag').style.background = `rgb(${c.color})`;
