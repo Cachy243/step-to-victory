@@ -1,4 +1,6 @@
 // Step to Victory - simulation (economy, construction, national values). Runs every in-game day; economy ticks every 5 days.
+import { techMods, researchTick } from './techs.js';
+import { politicsMods, politicsTick, newYear } from './politics.js';
 import { RAW, MADE, ALL_RES, PRICE, BUY_MULT, IM, IM_RATE, FACTORIES, FACTORY_ORDER, BUILD, ECON_LAWS, DEPOSITS, START_TIER, IDEOLOGY, DEFAULT_IDEOLOGY } from './data.js';
 
 // deterministic RNG
@@ -67,13 +69,16 @@ export function countryMods(S, tag, stockAfter) {
     const amt = C.sellIM[r]; if (!amt || !IM[r] || amt < IM[r].need) continue;
     for (const x in IM[r].mod) m[x] = (m[x] || 0) + IM[r].mod[x];
   }
+  const tm = techMods(C); C._techIdeo = tm.ideologyPower || 0;
+  for (const x in tm) m[x] = (m[x] || 0) + tm[x];
+  const pm = politicsMods(C); for (const x in pm) m[x] = (m[x] || 0) + pm[x];
   return m;
 }
 
 // one economy tick (5 days). dry=true computes without changing state
 export function computeTick(S, meta, tag, dry = false) {
   const C = S.countries[tag]; const provs = ownedProvinces(S, tag);
-  const mods = countryMods(S, tag);
+  const mods = countryMods(S, tag); C._mods = mods; C.milMods = mods;
   const taxLaw = ECON_LAWS.taxation.mods[C.econ.taxation];
   const facLaw = ECON_LAWS.factory.mods[C.econ.factory];
   const stock = { ...C.stock };
@@ -104,9 +109,9 @@ export function computeTick(S, meta, tag, dry = false) {
     for (const p of provs) for (const f of p.factories) if (f === type && p.controller === p.owner) { count++; popw += Math.min(1, p.pop / 1e6) * (1 + (p.infra - 1) / 9); }
     if (!count) continue;
     let sat = 1;
-    for (const r in F.input) { const need = F.input[r] * count * facLaw.fIn; sat = Math.min(sat, need > 0 ? Math.max(0, stock[r]) / need : 1); }
+    for (const r in F.input) { const need = F.input[r] * count * facLaw.fIn * Math.max(0.5, 1 + (mods.factoryInput || 0)); sat = Math.min(sat, need > 0 ? Math.max(0, stock[r]) / need : 1); }
     const eff = sat >= 0.999 ? 1 : 0.25 * sat;
-    for (const r in F.input) { const used = F.input[r] * count * facLaw.fIn * Math.min(1, sat); stock[r] -= used; cons[r] += used; }
+    for (const r in F.input) { const used = F.input[r] * count * facLaw.fIn * Math.max(0.5, 1 + (mods.factoryInput || 0)) * Math.min(1, sat); stock[r] -= used; cons[r] += used; }
     const outMult = facLaw.fOut * (1 + mods.factoryOutput) * (popw / count);
     for (const r in F.output) { const a = F.output[r] * count * outMult * eff; stock[r] += a; prod[r] += a; }
     if (sat >= 0.999) income.resources += 250000 * popw;
@@ -120,7 +125,7 @@ export function computeTick(S, meta, tag, dry = false) {
   const rate = IM_RATE[C.econ.subsidization];
   for (const r in C.sellIM) {
     const want = C.sellIM[r] || 0; if (!want) continue;
-    const a = Math.min(want, Math.max(0, stock[r])); stock[r] -= a; cons[r] += a; income.market += a * PRICE[r] * rate;
+    const a = Math.min(want, Math.max(0, stock[r])); stock[r] -= a; cons[r] += a; income.market += a * PRICE[r] * rate * (1 + (mods.marketIncome || 0));
   }
   // international trade with the world market
   for (const r in C.trade) {
@@ -140,8 +145,8 @@ export function computeTick(S, meta, tag, dry = false) {
     income.tax += p.pop * 0.04 * (1 + 0.3 * (p.tier - 1)) * taxLaw.taxMult * stabF * (1 + mods.taxIncome + conscTax) * (1 - C.corruption / 200);
   }
   // expenses
-  for (const k of ['security', 'government', 'healthcare', 'education', 'research', 'anticorruption']) expense.laws += spendingCost(S, tag, k);
-  expense.military = (C.armyUpkeep || 0) * ECON_LAWS.military.mods[C.econ.military].milUpkeep;
+  for (const k of ['security', 'government', 'healthcare', 'education', 'research', 'anticorruption']) expense.laws += spendingCost(S, tag, k) * Math.max(0.2, 1 + (mods.spendingCost || 0) + (k === 'security' ? mods.securityCost || 0 : 0) + (k === 'healthcare' ? mods.healthCost || 0 : 0));
+  expense.military = (C.armyUpkeep || 0) * ECON_LAWS.military.mods[C.econ.military].milUpkeep * Math.max(0.2, 1 + (mods.milUpkeep || 0));
   expense.buildings = provs.reduce((a, p) => a + p.fort * 150000 + (p.institute ? 200000 : 0), 0);
   const totalIn = income.tax + income.resources + income.trade + income.market;
   const totalOut = expense.laws + expense.trade + expense.military + expense.buildings;
@@ -152,10 +157,11 @@ export function computeTick(S, meta, tag, dry = false) {
   for (const r of ALL_RES) C.stock[r] = Math.max(0, +stock[r].toFixed(3));
   // national values
   const pop = countryPop(S, tag);
-  const ppGain = (1.8 + mods.ppGain) * (C.stability >= 50 ? 1 : 0.75);
+  const ppGain = (1.8 + (mods.ppBase || 0)) * Math.max(0.2, 1 + (mods.ppGain || 0)) * (C.stability >= 50 ? 1 : 0.75);
   C.pp = Math.min(1000, C.pp + ppGain);
   C.rp += (15 + mods.research + provs.filter(p => p.institute).length * 6) * (1 + (mods.researchOutput || 0));
-  C.mp += 3.5 * (1 + ECON_LAWS.military.mods[C.econ.military].mpGain);
+  C.mp += 3.5 * (1 + ECON_LAWS.military.mods[C.econ.military].mpGain + (mods.mpGain || 0));
+  C._pop = pop;
   let goal = 45 + (cgMet ? 25 : 0) + taxLaw.stability + mods.stability - C.corruption * 0.4 - C.warExhaustion * 0.5 - (C.treasury < 0 ? 15 : 0);
   if (C.ideology === 'Democracy' || C.ideology === 'Liberalism') goal += 5;
   goal = Math.max(0, Math.min(100, goal));
@@ -163,7 +169,7 @@ export function computeTick(S, meta, tag, dry = false) {
   C.corruption = Math.max(0, Math.min(100, C.corruption + (-0.25 + pop / 2.5e8) + mods.corruption));
   const growth = 0.0006 + (mods.popGrowth || 0) * 0.05 + (cgMet ? 0.0002 : -0.0002);
   for (const p of provs) if (p.controller === p.owner) p.pop = Math.round(p.pop * (1 + growth / 2));
-  const mmax = maxManpower(S, tag);
+  const mmax = maxManpower(S, tag) * (1 + Math.max(-0.5, (mods.manpowerIncrease || 0)) * 0.5);
   C.manpower = Math.min(mmax, C.manpower + mmax * 0.04 * (1 + (mods.manpowerIncrease || 0)) * (C.stability / 100 + 0.5));
   C.fuel = fuel; C.readiness = ECON_LAWS.military.mods[C.econ.military].readiness * (C.treasury < 0 ? 0.8 : 1);
   C.last = { fuel, income, expense, balance: res.balance, prod, cons, cgNeed, cgMet, factoryStatus, diamondOk, ppGain };
@@ -174,8 +180,9 @@ function sumDeposit(provs, r) { let a = 0; for (const p of provs) a += p.deposit
 // construction
 export function buildCost(S, tag, prov, kind) {
   const C = S.countries[tag]; const mods = countryMods(S, tag);
-  if (kind === 'factory') return BUILD.factory.cost;
-  if (kind === 'mine') return BUILD.mine.cost;
+  const bc = Math.max(0.4, 1 + (mods.buildCost || 0));
+  if (kind === 'factory') return Math.round(BUILD.factory.cost * bc);
+  if (kind === 'mine') return Math.round(BUILD.mine.cost * bc * Math.max(0.4, 1 + (mods.mineCost || 0)));
   if (kind === 'institute') return BUILD.institute.cost;
   if (kind === 'airport') return BUILD.airport.cost;
   if (kind === 'fort') return Math.round(BUILD.fort.cost * (1 + prov.fort * 0.5) * (1 + (C.fortCostMod || 0)));
@@ -191,7 +198,7 @@ export function canBuild(S, tag, prov, kind, sub) {
   if (kind === 'factory') { if (prov.factories.length + queued.filter(q => q.kind === 'factory').length >= maxFactories(prov)) return 'No free factory slots (develop the city)'; }
   if (kind === 'mine') { if (prov.mine || queued.some(q => q.kind === 'mine')) return 'Already has a mine'; if (!Object.keys(prov.deposits).length) return 'No natural resources here'; }
   if (kind === 'infrastructure') { if (prov.infra >= 10 || queued.some(q => q.kind === 'infrastructure')) return prov.infra >= 10 ? 'Max level' : 'Already building'; }
-  if (kind === 'develop') { if (prov.tier >= 8 || queued.some(q => q.kind === 'develop')) return prov.tier >= 8 ? 'Max tier' : 'Already developing'; }
+  if (kind === 'develop') { if (prov.tier >= 8 + Math.round(countryMods(S, tag).devCap || 0) || queued.some(q => q.kind === 'develop')) return prov.tier >= 8 ? 'Max tier' : 'Already developing'; }
   if (kind === 'airport') { if (prov.airport || queued.some(q => q.kind === 'airport')) return 'Already has an airport'; if (prov.pop < (C.doctrineAir === 'mass' ? 250000 : 500000)) return 'Needs 500K population'; }
   if (kind === 'fort') { if (prov.fort >= 5 || queued.some(q => q.kind === 'fort')) return prov.fort >= 5 ? 'Max level' : 'Already building'; if ((C.stock.Steel || 0) < 2) return 'Needs 2 Steel'; }
   if (kind === 'institute') { if (prov.institute || queued.some(q => q.kind === 'institute')) return 'Already has one'; if (prov.pop < 500000) return 'Needs 500K population'; }
@@ -203,7 +210,7 @@ export function startBuild(S, tag, prov, kind, sub) {
   const why = canBuild(S, tag, prov, kind, sub); if (why) return why;
   const C = S.countries[tag]; const cost = buildCost(S, tag, prov, kind);
   C.treasury -= cost; if (kind === 'fort') C.stock.Steel -= 2;
-  const speed = 1 + (prov.infra - 1) / 9 * 0.5;
+  const md = countryMods(S, tag); const speed = (1 + (prov.infra - 1) / 9 * 0.5) * Math.max(0.3, 1 + (md.buildSpeed || 0) + (kind === 'fort' ? md.fortSpeed || 0 : 0));
   C.queue.push({ prov: prov.id, kind, sub, days: Math.round(BUILD[kind].days / speed), total: Math.round(BUILD[kind].days / speed), cost });
   return null;
 }
@@ -212,7 +219,7 @@ function finishBuild(S, tag, q) {
   if (q.kind === 'factory') p.factories.push(q.sub);
   if (q.kind === 'mine') p.mine = true;
   if (q.kind === 'infrastructure') p.infra = Math.min(10, p.infra + 1);
-  if (q.kind === 'develop') p.tier = Math.min(8, p.tier + 1);
+  if (q.kind === 'develop') p.tier = Math.min(10, p.tier + 1);
   if (q.kind === 'institute') p.institute = true;
   if (q.kind === 'airport') p.airport = true;
   if (q.kind === 'fort') p.fort = Math.min(5, p.fort + 1);
@@ -230,8 +237,10 @@ export function dailyUpdate(S, meta) {
   }
   if (S.day % 5 === 0) {
     updatePrices(S);
-    for (const tag in S.countries) if (S.countries[tag].alive) computeTick(S, meta, tag);
+    const R = Math.random;
+    for (const tag in S.countries) if (S.countries[tag].alive) { computeTick(S, meta, tag); researchTick(S.countries[tag], S.logFn, tag === S.player); politicsTick(S, tag, R, S.logFn || (() => {})); }
   }
+  const d = new Date(S.time); if (d.getUTCMonth() === 0 && d.getUTCDate() === 1) newYear(S, Math.random);
 }
 
 // world market prices react to supply/demand from all trades

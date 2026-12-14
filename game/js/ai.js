@@ -1,5 +1,7 @@
 // Step to Victory - AI with HOI4-style strategies and random personalities
 import { ownedProvinces, countryPop, aiEconomy, startBuild } from './sim.js';
+import { aiResearch } from './techs.js';
+import { aiPolitics } from './politics.js';
 import { UNITS, AIR, atWar, allies, startJustify, declareWar, endWar, createFront, borderProvinces, recruit, recruitCost } from './military.js';
 
 export const PERSONALITIES = {
@@ -50,6 +52,7 @@ export function aiDaily(S, day, log) {
     const C = S.countries[tag]; if (!C.alive || tag === S.player || !C.ai) continue;
     if ((day + C.ai.next) % 5 !== 0) continue;
     aiEconomy(S, S.meta, tag);
+    aiResearch(C, C.ai.personality); aiPolitics(S, tag, Math.random, C.ai.personality);
     aiMilitary(S, tag);
     aiWar(S, tag, log);
   }

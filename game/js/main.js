@@ -4,6 +4,8 @@ import * as SIM from './sim.js';
 import { initEconUI, refreshPanels, provinceEconHTML, bindProvinceButtons } from './ui.js';
 import * as MIL from './military.js';
 import * as AI from './ai.js';
+import { initPolitics } from './politics.js';
+import { initPolUI, refreshPol } from './ui-pol.js';
 import { initMilUI, refreshMil, drawUnits, milLeftClick, milRightClick, boxSelect, openDiplomacy, counterAt } from './ui-mil.js';
 
 const $ = (s) => document.querySelector(s);
@@ -245,7 +247,7 @@ function onHours(h, from) {
   }
   if (S.ownerDirty || newDay) { S.ownerDirty = false; refreshOwners(); }
   G.labelsDirty = true;
-  if (newDay) { updateTop(); refreshPanels(G); refreshMil(G); if (G.sel) selectProvince(G.sel, true); checkPlayerAlive(); }
+  if (newDay) { updateTop(); refreshPanels(G); refreshMil(G); refreshPol(G); if (G.sel) selectProvince(G.sel, true); checkPlayerAlive(); }
 }
 function refreshOwners() {
   if (!G.S) return; let changed = false;
@@ -283,9 +285,10 @@ function pickNation(tag) {
 $('#btn-play').onclick = () => {
   G.player = G.pickTag; $('#pick').classList.add('hidden'); $('#hud').classList.remove('hidden');
   G.S = SIM.newGame(G.meta, G.player, $('#difficulty').value); G.S.time = G.time;
-  MIL.initMilitary(G.S, G.meta); AI.initAI(G.S); G.S.peaceOffers = [];
+  MIL.initMilitary(G.S, G.meta); AI.initAI(G.S); G.S.peaceOffers = []; initPolitics(G.S, Math.random); G.S.logFn = G.log;
+  for (const tag in G.S.countries) SIM.computeTick(G.S, G.meta, tag, true);
   for (const tag in G.S.countries) { const u = MIL.upkeep(G.S, tag); G.S.countries[tag].armyUpkeep = u.money; G.S.countries[tag].armyOil = u.oil; }
-  initEconUI(G); initMilUI(G); G.labelsDirty = true;
+  initEconUI(G); initMilUI(G); initPolUI(G); G.labelsDirty = true;
   const cap = G.prov[G.countries[G.player].capital]; G.cam.x = cap.x; G.cam.y = cap.y; G.cam.zoom = 0.75; clampCam();
   G.r.sel = -1; G.r.dirty = true; updateTop(); drawDate(); setSpeed(0);
 };
@@ -319,18 +322,18 @@ $('#esc-resume').onclick = () => toggleEsc();
 $('#esc-menu').onclick = () => location.reload();
 $('#esc-save').onclick = () => { saveGame(); $('#esc-save').textContent = 'Saved ✓'; setTimeout(() => $('#esc-save').textContent = 'Save Game', 1500); };
 function saveGame() {
-  try { G.S.time = G.time; localStorage.setItem('stv_save', JSON.stringify(G.S)); localStorage.setItem('stv_save_info', JSON.stringify({ tag: G.player, time: G.time })); } catch (e) { alert('Could not save: ' + e.message); }
+  try { G.S.time = G.time; localStorage.setItem('stv_save', JSON.stringify(G.S, (k, v) => (k === 'logFn' || k === '_byProv' || k === 'airCache' || k === 'aaCache' || k === '_mods' || k === 'milMods') ? undefined : v)); localStorage.setItem('stv_save_info', JSON.stringify({ tag: G.player, time: G.time })); } catch (e) { alert('Could not save: ' + e.message); }
 }
 function hasSave() { try { return !!localStorage.getItem('stv_save'); } catch (e) { return false; } }
 $('#btn-load').onclick = () => {
   let S; try { S = JSON.parse(localStorage.getItem('stv_save')); } catch (e) { return; }
   if (!S) return;
-  G.S = S; G.player = S.player; G.time = S.time; MIL.attachMeta(S, G.meta); S.peaceOffers = S.peaceOffers || [];
+  G.S = S; G.player = S.player; G.time = S.time; MIL.attachMeta(S, G.meta); S.peaceOffers = S.peaceOffers || []; S.logFn = G.log; if (!S.countries[S.player].laws) initPolitics(S, Math.random);
   for (const id in S.provinces) G.owner[id] = S.provinces[id].owner;
   G.worker.postMessage({ type: 'setTime', time: S.time });
   $('#menu').classList.add('hidden'); $('#hud').classList.remove('hidden');
   const cap = G.prov[G.countries[G.player].capital]; G.cam.x = cap.x; G.cam.y = cap.y; G.cam.zoom = 0.75; clampCam();
-  applyMode(); initEconUI(G); initMilUI(G); updateTop(); drawDate(); setSpeed(0);
+  applyMode(); initEconUI(G); initMilUI(G); initPolUI(G); updateTop(); drawDate(); setSpeed(0);
 };
 setInterval(() => { if (G.S && G.speed > 0) saveGame(); }, 120000);
 

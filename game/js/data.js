@@ -62,9 +62,9 @@ export const ECON_LAWS = {
   military: { name: 'Military Spending', levels: ['Level 1', 'Level 2', 'Level 3', 'Level 4', 'Level 5', 'Level 6', 'Level 7', 'Level 8', 'Level 9'], def: 4,
     mods: [0.5, 0.625, 0.75, 0.875, 1, 1.25, 1.5, 1.75, 2].map((u, i) => ({ milUpkeep: u, readiness: [0.2, 0.4, 0.6, 0.8, 1, 1.125, 1.25, 1.375, 1.5][i], mpGain: [-0.2, -0.15, -0.1, -0.05, 0, 0.1, 0.2, 0.3, 0.4][i] })) },
   security: { name: 'Security Spending', spending: 1, k: 0.00045, per: { stability: 0.9, weGain: -0.002, unrest: 0.0005 } },
-  government: { name: 'Government Spending', spending: 1, k: 0.00045, per: { stability: 0.4, ppGain: 0.15 } },
+  government: { name: 'Government Spending', spending: 1, k: 0.00045, per: { stability: 0.4, ppBase: 0.15 } },
   healthcare: { name: 'Healthcare Spending', spending: 1, k: 0.0005, per: { stability: 0.5, weGain: -0.001, popGrowth: 0.002 } },
-  education: { name: 'Education Spending', spending: 1, k: 0.0005, per: { research: 0.75, leaderXp: 2, ppGain: 0.05, unrest: 0.0025 } },
+  education: { name: 'Education Spending', spending: 1, k: 0.0005, per: { research: 0.75, leaderXpBase: 2, ppBase: 0.05, unrest: 0.0025 } },
   research: { name: 'Research Spending', spending: 1, k: 0.0008, per: { research: 2.5 } },
   anticorruption: { name: 'Anti Corruption Spending', spending: 1, k: 0.0015, per: { corruption: -0.06 } },
 };
@@ -94,9 +94,8 @@ export const START_TIER = {
   LBN: 2, JOR: 1, IRQ: 1, SYR: 1, PSE: 1, EGY: 1, LBY: 1, TUN: 1, DZA: 1, MAR: 1,
 };
 // ideology at game start (2019)
-export const IDEOLOGY = {
-  RUS: 'Nationalism', BLR: 'Nationalism', TUR: 'Nationalism', AZE: 'Nationalism', EGY: 'Nationalism', SYR: 'Nationalism', HUN: 'Nationalism', POL: 'Nationalism',
-  VAT: 'Monarchy', MCO: 'Monarchy', LIE: 'Monarchy', MAR: 'Monarchy', JOR: 'Monarchy', KWT: 'Monarchy',
-  LBY: 'Non-Aligned', IRQ: 'Non-Aligned', PSE: 'Non-Aligned', LBN: 'Non-Aligned', DZA: 'Socialism', NCY: 'Non-Aligned',
-};
-export const DEFAULT_IDEOLOGY = 'Democracy';
+// Rise of Nations style: most nations start Non-Aligned, a few majors start Democratic
+export const IDEOLOGY = { GBR: 'Democracy', FRA: 'Democracy', DEU: 'Democracy', ITA: 'Democracy',
+  ESP: 'Liberalism', NLD: 'Liberalism', BEL: 'Liberalism', SWE: 'Liberalism', NOR: 'Liberalism', DNK: 'Liberalism', FIN: 'Liberalism', IRL: 'Liberalism',
+  AUT: 'Liberalism', CHE: 'Liberalism', PRT: 'Liberalism', ISL: 'Liberalism', LUX: 'Liberalism', CZE: 'Liberalism', EST: 'Liberalism', ISR: 'Liberalism', DZA: 'Socialism' };
+export const DEFAULT_IDEOLOGY = 'Non-Aligned';

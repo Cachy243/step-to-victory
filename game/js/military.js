@@ -87,12 +87,12 @@ export function atWar(S, a, b) { if (a === b) return false; for (const w of S.wa
 export function allies(S, a) { const out = new Set(); for (const k in S.alliances) if (S.alliances[k].includes(a)) for (const t of S.alliances[k]) if (t !== a) out.add(t); for (const w of S.wars) { if (w.att.includes(a)) w.att.forEach(t => t !== a && out.add(t)); if (w.def.includes(a)) w.def.forEach(t => t !== a && out.add(t)); } return out; }
 function friendly(S, a, b) { if (a === b) return true; for (const w of S.wars) if ((w.att.includes(a) && w.att.includes(b)) || (w.def.includes(a) && w.def.includes(b))) return true; return false; }
 export function canEnter(S, tag, prov) { const c = S.provinces[prov].controller; return c === tag || friendly(S, tag, c) || atWar(S, tag, c); }
-export function justifyDays(S, target) { const p = countryPop(S, target); return Math.round(20 + Math.min(55, Math.sqrt(p / 1e6) * 6)); }
+export function justifyDays(S, target, tag) { const p = countryPop(S, target); const m = (tag && S.countries[tag]._mods) || {}; return Math.max(5, Math.round((20 + Math.min(55, Math.sqrt(p / 1e6) * 6)) * Math.max(0.1, 1 + (m.justifyTime || 0)))); }
 export function startJustify(S, tag, target, kind = 'Conquest') {
   if (S.justify.some(j => j.tag === tag && j.target === target)) return 'Already justifying';
   const C = S.countries[tag]; const cost = kind === 'Conquest' ? 25 : 40;
   if (C.pp < cost) return `Needs ${cost} Political Power`;
-  C.pp -= cost; const d = justifyDays(S, target);
+  C.pp -= cost; const d = justifyDays(S, target, tag);
   S.justify.push({ tag, target, kind, days: d, total: d, done: false });
   return null;
 }
@@ -189,7 +189,8 @@ function unitPower(S, u, role, prov) {
   if (u.type === 'infantry') atkMul *= 1 + (dm.infAtk || 0) + (mm.infAtk || 0);
   if (u.type === 'tank') atkMul *= 1 + (dm.tankAtk || 0) + (mm.tankAtk || 0);
   if (u.type === 'artillery') atkMul *= 1 + (dm.artAtk || 0) + (mm.artAtk || 0);
-  let defMul = rd * (1 + (dm.groundDef || 0) + (mm.groundDef || 0)) * (u.type === 'infantry' ? 1 + (dm.infDef || 0) : 1);
+  if (u.type === 'antiair') atkMul *= 1 + (mm.aaAtk || 0);
+  let defMul = rd * (1 + (dm.groundDef || 0) + (mm.groundDef || 0)) * (u.type === 'infantry' ? 1 + (dm.infDef || 0) + (mm.infDef || 0) : u.type === 'tank' ? 1 + (mm.tankDef || 0) : 1);
   if (role === 'A') { atkMul *= ter.atk * (u.type === 'tank' ? ter.tank : 1) * (1 + (dm.terrainAtk || 0) * (ter.atk < 1 ? 1 : 0)); }
   else { atkMul *= 1 + 0.25 * u.ent * ter.ent * (1 + (dm.entrench || 0)); defMul *= 1 + 0.15 * u.ent + 0.1 * (S.provinces[prov].fort || 0); }
   const s = Math.max(0.05, u.str);
