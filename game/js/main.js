@@ -391,7 +391,7 @@ $('#esc-resume').onclick = () => toggleEsc();
 $('#end-menu').onclick = () => location.reload();
 $('#end-cont').onclick = () => $('#end').classList.add('hidden');
 const showHelp = () => $('#help').classList.remove('hidden');
-$('#help-close').onclick = () => { $('#help').classList.add('hidden'); try { localStorage.setItem('stv_help_seen', '1'); } catch (e) { } };
+$('#help-close').onclick = () => { $('#help').classList.add('hidden'); try { localStorage.setItem('stv_help_seen', '1'); } catch (e) { } if (G.S && G.S.day < 5 && !(G.S.missions?.done.length)) toggleObj(true); };
 $('#esc-help').onclick = () => { toggleEsc(); showHelp(); };
 addEventListener('keydown', e => { if (e.key === 'F1') { e.preventDefault(); showHelp(); } });
 $('#esc-menu').onclick = () => location.reload();
