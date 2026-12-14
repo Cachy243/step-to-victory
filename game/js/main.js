@@ -1,5 +1,7 @@
 // Step to Victory - client entry
 import { MapRenderer } from './render.js';
+import * as SIM from './sim.js';
+import { initEconUI, refreshPanels, provinceEconHTML, bindProvinceButtons } from './ui.js';
 
 const $ = (s) => document.querySelector(s);
 const VERSION = (window.STV_VERSION || 'dev');
@@ -209,12 +211,22 @@ function setSpeed(s) {
   document.querySelectorAll('#speed i').forEach((el, i) => el.classList.toggle('on', i < s));
   $('#pause').classList.toggle('paused', s === 0); $('#pause').textContent = s === 0 ? '▶' : '❚❚';
 }
-function onNewDays(n) { /* economy etc. arrive in phase 2 */ updateTop(); }
+function onNewDays(n) {
+  if (!G.S) return;
+  for (let i = 0; i < n; i++) {
+    SIM.dailyUpdate(G.S, G.meta);
+    if (G.S.day % 5 === 0) for (const tag in G.S.countries) if (tag !== G.player && G.S.countries[tag].alive) SIM.aiEconomy(G.S, G.meta, tag);
+  }
+  G.S.time = G.time;
+  updateTop(); refreshPanels(G);
+  if (G.sel) selectProvince(G.sel, true);
+}
 
 // ---------- UI: menu / nation pick / top bar / province panel ----------
 function showMenu() {
   $('#menu').classList.remove('hidden');
   $('#ver').textContent = 'v' + VERSION;
+  $('#btn-load').disabled = !hasSave();
   G.cam.zoom = 0.28; G.cam.x = 1650; G.cam.y = 1850; clampCam();
 }
 $('#btn-new').onclick = () => { $('#menu').classList.add('hidden'); $('#pick').classList.remove('hidden'); pickNation('ESP'); };
@@ -231,23 +243,30 @@ function pickNation(tag) {
 }
 $('#btn-play').onclick = () => {
   G.player = G.pickTag; $('#pick').classList.add('hidden'); $('#hud').classList.remove('hidden');
+  G.S = SIM.newGame(G.meta, G.player, $('#difficulty').value); G.S.time = G.time;
+  initEconUI(G);
   const cap = G.prov[G.countries[G.player].capital]; G.cam.x = cap.x; G.cam.y = cap.y; G.cam.zoom = 0.75; clampCam();
   G.r.sel = -1; G.r.dirty = true; updateTop(); drawDate(); setSpeed(0);
 };
 function updateTop() {
-  const c = G.countries[G.player]; if (!c) return;
+  const c = G.countries[G.player]; if (!c || !G.S) return; const C = G.S.countries[G.player];
   $('#top-flag').style.background = `rgb(${c.color})`; $('#top-name').textContent = c.name;
-  $('#r-money').textContent = '$' + fmt(c.pop * 120); $('#r-man').textContent = fmt(c.pop * 0.012);
-  $('#r-pp').textContent = '100'; $('#r-rp').textContent = '200'; $('#r-stab').textContent = '70%';
+  const bal = C.last ? C.last.balance : 0;
+  $('#r-money').innerHTML = (C.treasury < 0 ? '<em class="neg">-$' + fmt(-C.treasury) + '</em>' : '$' + fmt(C.treasury)) + ` <small class="${bal >= 0 ? 'pos' : 'neg'}">${bal >= 0 ? '+' : '-'}${fmt(Math.abs(bal))}</small>`;
+  $('#r-man').textContent = fmt(C.manpower); $('#r-pp').textContent = Math.floor(C.pp); $('#r-rp').textContent = fmt(C.rp);
+  $('#r-stab').textContent = Math.round(C.stability) + '%'; $('#r-mp').textContent = Math.floor(C.mp);
 }
-function selectProvince(id) {
+G.updateTop = updateTop; G.fmt = fmt; G.esc = esc;
+function selectProvince(id, refresh) {
+  if (refresh && $('#prov').classList.contains('hidden')) return;
   G.sel = id; G.r.sel = id || -1; G.r.dirty = true;
   const pnl = $('#prov');
   if (!id) { pnl.classList.add('hidden'); return; }
   const p = G.prov[id], c = G.countries[G.owner[id]];
   $('#prov-title').textContent = p.name; $('#prov-owner').textContent = c.name; $('#prov-flag').style.background = `rgb(${c.color})`;
-  $('#prov-body').innerHTML = [['City', p.city], ['Population', fmt(p.pop)], ['Area', fmt(p.area) + ' km²'], ['Terrain', cap(p.terrain)], ['Coastal', p.coastal ? 'Yes' : 'No'], ['Neighbours', p.adj.length], ['Capital', G.countries[p.tag].capital === id ? 'Yes' : 'No']]
-    .map(([k, v]) => `<div><span>${k}</span><b>${esc(v)}</b></div>`).join('');
+  $('#prov-body').innerHTML = [['City', p.city], ['Population', fmt(G.S ? G.S.provinces[id].pop : p.pop)], ['Area', fmt(p.area) + ' km²'], ['Terrain', cap(p.terrain)], ['Coastal', p.coastal ? 'Yes' : 'No'], ['Neighbours', p.adj.length], ['Capital', G.countries[p.tag].capital === id ? 'Yes' : 'No']]
+    .map(([k, v]) => `<div><span>${k}</span><b>${esc(v)}</b></div>`).join('') + (G.S ? provinceEconHTML(G, id) : '');
+  if (G.S) bindProvinceButtons(G, id, () => selectProvince(id));
   pnl.classList.remove('hidden');
 }
 $('#prov-close').onclick = () => selectProvince(0);
@@ -256,6 +275,22 @@ document.querySelectorAll('#speed i').forEach((el, i) => el.onclick = () => setS
 function toggleEsc() { $('#escmenu').classList.toggle('hidden'); if (!$('#escmenu').classList.contains('hidden')) setSpeed(0); }
 $('#esc-resume').onclick = () => toggleEsc();
 $('#esc-menu').onclick = () => location.reload();
+$('#esc-save').onclick = () => { saveGame(); $('#esc-save').textContent = 'Saved ✓'; setTimeout(() => $('#esc-save').textContent = 'Save Game', 1500); };
+function saveGame() {
+  try { G.S.time = G.time; localStorage.setItem('stv_save', JSON.stringify(G.S)); localStorage.setItem('stv_save_info', JSON.stringify({ tag: G.player, time: G.time })); } catch (e) { alert('Could not save: ' + e.message); }
+}
+function hasSave() { try { return !!localStorage.getItem('stv_save'); } catch (e) { return false; } }
+$('#btn-load').onclick = () => {
+  let S; try { S = JSON.parse(localStorage.getItem('stv_save')); } catch (e) { return; }
+  if (!S) return;
+  G.S = S; G.player = S.player; G.time = S.time;
+  for (const id in S.provinces) G.owner[id] = S.provinces[id].owner;
+  G.worker.postMessage({ type: 'setTime', time: S.time });
+  $('#menu').classList.add('hidden'); $('#hud').classList.remove('hidden');
+  const cap = G.prov[G.countries[G.player].capital]; G.cam.x = cap.x; G.cam.y = cap.y; G.cam.zoom = 0.75; clampCam();
+  applyMode(); initEconUI(G); updateTop(); drawDate(); setSpeed(0);
+};
+setInterval(() => { if (G.S && G.speed > 0) saveGame(); }, 120000);
 
 window.stvUpdateReady = (tag) => {
   const b = $('#update'); b.querySelector('span').textContent = `Update ${tag} downloaded.`; b.classList.remove('hidden');

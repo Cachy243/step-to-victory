@@ -18,7 +18,7 @@
     <div class="logo">STEP TO VICTORY</div>
     <div class="sub">Europe &amp; the Mediterranean · 2019</div>
     <button id="btn-new" class="big">New Game</button>
-    <button class="big" disabled title="Coming soon">Load Game</button>
+    <button id="btn-load" class="big">Load Game</button>
     <button class="big" disabled title="Coming soon">Settings</button>
     <button id="btn-quit" class="big">Quit</button>
     <div id="ver" class="ver"></div>
@@ -46,6 +46,7 @@
     <div class="res" title="Manpower"><i>⚑</i><span id="r-man"></span></div>
     <div class="res" title="Political Power"><i>★</i><span id="r-pp"></span></div>
     <div class="res" title="Research Power"><i>⚗</i><span id="r-rp"></span></div>
+    <div class="res" title="Military Power"><i>⚔</i><span id="r-mp"></span></div>
     <div class="res" title="Stability"><i>☺</i><span id="r-stab"></span></div>
     <div class="spacer"></div>
     <div class="clock"><span id="date"></span><button id="pause" title="Pause (Space)">▶</button><div id="speed" title="Speed (1-5)"><i></i><i></i><i></i><i></i><i></i></div></div>
@@ -55,6 +56,12 @@
     <button data-mode="terrain" title="Terrain (T)">Terrain</button>
     <button data-mode="population" title="Population (P)">Population</button>
   </div>
+  <div id="dock">
+    <button data-panel="economy" title="Economy (E)">Economy</button>
+    <button data-panel="resources" title="Resources & Trade (R)">Resources</button>
+    <button data-panel="construction" title="Construction (B)">Construction</button>
+  </div>
+  <div id="win" class="window hidden"><div class="wh"><span id="win-title"></span><button id="win-close">✕</button></div><div id="win-body"></div></div>
   <div id="prov" class="panel hidden">
     <div class="ph"><div id="prov-flag" class="flag"></div><div><div id="prov-title" class="pt"></div><div id="prov-owner" class="po"></div></div><button id="prov-close">✕</button></div>
     <div id="prov-body" class="kv"></div>
@@ -64,6 +71,7 @@
 <div id="escmenu" class="hidden"><div class="menu-box small">
   <div class="logo s">PAUSED</div>
   <button id="esc-resume" class="big">Resume</button>
+  <button id="esc-save" class="big">Save Game</button>
   <button id="esc-menu" class="big">Main Menu</button>
 </div></div>
 
