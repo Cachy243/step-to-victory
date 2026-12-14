@@ -62,6 +62,17 @@ function applyMode() {
     if (G.S && ctl !== G.owner[p.id] && G.mode === 'political') { const cc = G.countries[ctl].color; r.setCtrl(p.id, cc[0], cc[1], cc[2], true); } else r.setCtrl(p.id, 0, 0, 0, false);
     if (G.mode === 'terrain') col = TERRAIN_COL[p.terrain];
     if (G.mode === 'population') { const v = Math.log10(1 + p.pop / Math.max(p.area, 1)) / maxD; col = [255 - 40 * v, 245 - 190 * v, 200 - 170 * v]; }
+    if (G.mode === 'diplomacy' && G.S) {
+      const o = G.owner[p.id], S = G.S, me = G.player;
+      if (o === me) col = [90, 180, 90];
+      else if (MIL.atWar(S, me, o)) col = [210, 70, 60];
+      else if (S.countries[o].overlord === me) col = [150, 210, 140];
+      else if (MIL.allies(S, me).has(o)) col = [90, 140, 210];
+      else if (S.justify.some(j => j.tag === o && j.target === me)) col = [235, 150, 60];
+      else col = [170, 168, 160];
+    }
+    if (G.mode === 'resources' && G.S) { const d = G.S.provinces[p.id].deposits; const k = Object.keys(d); const RC = { Oil: [40, 40, 40], Iron: [150, 90, 70], Copper: [200, 120, 60], Gold: [230, 200, 60], Aluminum: [190, 190, 200], Chromium: [120, 160, 170], Titanium: [110, 110, 160], Tungsten: [90, 120, 90], Phosphate: [200, 170, 120], Diamond: [140, 220, 230], Uranium: [120, 200, 80] };
+      col = k.length ? RC[k.sort((a, b) => d[b] - d[a])[0]] || [200, 200, 200] : [215, 212, 205]; }
     r.setFill(p.id, col[0], col[1], col[2], c.idx);
   }
   r.uploadFill(); G.labelsDirty = true;
@@ -132,6 +143,8 @@ function setupInput(canvas) {
     if (e.key.toLowerCase() === 'q') { G.mode = 'political'; applyMode(); }
     if (e.key.toLowerCase() === 't') { G.mode = 'terrain'; applyMode(); }
     if (e.key.toLowerCase() === 'p') { G.mode = 'population'; applyMode(); }
+    if (e.key.toLowerCase() === 'o') { G.mode = 'diplomacy'; applyMode(); }
+    if (e.key.toLowerCase() === 'i') { G.mode = 'resources'; applyMode(); }
   });
   addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
   document.querySelectorAll('.mapmode button').forEach(b => b.onclick = () => { G.mode = b.dataset.mode; applyMode(); });
