@@ -4,10 +4,10 @@ export const MADE = ['Steel', 'Motor Parts', 'Electronics', 'Fertilizer', 'Consu
 export const ALL_RES = [...RAW, ...MADE];
 
 // trade value per unit (Internal Market "Trade (100%)" / lowest demand)
-export const PRICE = {
-  Oil: 2133, Iron: 6080, Copper: 9205, Gold: 8640, Aluminum: 6080, Chromium: 10857, Titanium: 28632, Tungsten: 25600,
-  Phosphate: 8300, Diamond: 17400, Uranium: 210000, Steel: 6000, 'Motor Parts': 7360, Electronics: 8160, Fertilizer: 7814,
-  'Consumer Goods': 6592, 'Aircraft Parts': 8320,
+export const PRICE = { // Rise of Nations base selling prices per unit (buying = x1.25)
+  Oil: 32000, Iron: 30400, Copper: 33600, Gold: 43200, Aluminum: 30400, Chromium: 38000, Titanium: 81600, Tungsten: 76800,
+  Phosphate: 41500, Diamond: 69600, Uranium: 420000, Steel: 60000, 'Motor Parts': 73600, Electronics: 81600, Fertilizer: 67200,
+  'Consumer Goods': 65920, 'Aircraft Parts': 83200,
 };
 export const BUY_MULT = 1.25;          // buying price vs selling price (Consumer Goods 82,400 vs 65,920)
 // Internal Market: lowest demand to unlock the modifier, and the modifier it gives

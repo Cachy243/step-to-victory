@@ -278,13 +278,15 @@ export function aiEconomy(S, meta, tag) {
   const provs = ownedProvinces(S, tag).filter(p => p.controller === tag);
   if (!provs.length) return;
   // sell surplus raw resources not used by own factories, keep a small reserve
-  for (const r of RAW) {
+  for (const r of [...RAW, ...MADE]) {
+    const keep = RAW.includes(r) ? 30 : 80;
     const net = (L.prod[r] || 0) - (L.cons[r] || 0) + (C.trade[r] < 0 ? -C.trade[r] : 0) + (C.sellIM[r] || 0);
-    if (C.stock[r] > 30 && net > 0.5) C.trade[r] = -Math.round(net * 0.8 * 10) / 10; else if (C.trade[r] < 0 && net <= 0) C.trade[r] = 0;
+    const extra = C.stock[r] > keep * 4 ? (C.stock[r] - keep * 4) * 0.1 : 0;
+    if (C.stock[r] > keep && (net > 0.5 || extra > 0)) C.trade[r] = -Math.round((Math.max(0, net) * 0.8 + extra) * 10) / 10; else if (C.trade[r] < 0 && net <= 0) C.trade[r] = 0;
   }
   if (L.balance < 0 && C.econ.taxation < 3 && C.stability > 55) C.econ.taxation++;
   if (L.balance > 0 && C.stability < 40 && C.econ.taxation > 1) C.econ.taxation--;
-  const reserve = Math.max(10e6, L.income.tax * 6);
+  const reserve = Math.max(5e6, L.income.tax * 3);
   if (C.treasury < reserve || C.queue.length >= 3) return;
   const pick = (arr) => arr.sort((a, b) => b.pop - a.pop)[0];
   // priorities: mines on deposits, factories whose inputs we produce, civilian if CG shortage, develop/infra
