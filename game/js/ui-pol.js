@@ -1,5 +1,6 @@
 // Step to Victory - politics & technology panels
 import { BRANCHES, ALL_TECHS, techLevel, available, levelCost, capPerTick, techMods } from './techs.js';
+import { FORMABLES, formableProgress, canForm, form } from './formables.js';
 import { IDEOLOGIES, IDEO_PATH, ideologyCost, LAWS, POLICIES, LEADERS, leaderMods, canPolicy, rollCandidates, leaderCap, LEVEL_XP } from './politics.js';
 
 const $ = (s) => document.querySelector(s);
@@ -46,13 +47,19 @@ function flash(b, t) { const o = b.innerHTML; b.textContent = t; b.classList.add
 
 function politicsHTML(G) {
   const C = G.S.countries[G.player];
-  let h = `<div class="tabs">${['laws', 'policies', 'leaders', 'ideology'].map(t => `<button data-tab="${t}" class="${tab === t ? 'on' : ''}">${t[0].toUpperCase() + t.slice(1)}</button>`).join('')}</div>`;
+  let h = `<div class="tabs">${['laws', 'policies', 'leaders', 'ideology', 'formables'].map(t => `<button data-tab="${t}" class="${tab === t ? 'on' : ''}">${t[0].toUpperCase() + t.slice(1)}</button>`).join('')}</div>`;
   h += `<div class="er"><span>Political Power</span><b>${Math.floor(C.pp)} <small class="${(C.last?.ppGain || 0) >= 0 ? 'pos' : 'neg'}">+${(C.last?.ppGain || 0).toFixed(2)}/5d</small></b></div>`;
   if (tab === 'ideology') {
     const I = IDEOLOGIES[C.ideology];
     h += `<h4>Current: ${G.esc(C.ideology)}</h4><div class="ld">${modText(I.mods) || 'No modifiers'}</div><h4>Change ideology</h4>`;
     for (const to of IDEO_PATH[C.ideology]) h += `<div class="front"><b>${to}</b> <small>${ideologyCost(to)} PP</small><div class="ld">${modText(IDEOLOGIES[to].mods) || 'No modifiers'}</div><div class="lv"><button data-ideo="${to}">Adopt ${to}</button></div></div>`;
     h += `<div class="note">Ideologies follow a path: Non-Aligned → Socialism → Communism, Non-Aligned → Liberalism → Democracy, Non-Aligned → Nationalism → Fascism.</div>`;
+  }
+  if (tab === 'formables') {
+    h += `<div class="note">Form a historical nation by owning at least 85% of the provinces (and the capital) of every listed country. Costs 100 Political Power and gives permanent bonuses.</div>`;
+    const S = G.S; const mine = Object.entries(FORMABLES).map(([k, f]) => [k, f, formableProgress(S, G.player, k)]).filter(([k, f]) => f.req.includes(G.player) || f.req.some(t => S.provinces[S.capitals[t]]?.owner === G.player)).sort((a, b) => b[2].ratio - a[2].ratio);
+    if (!mine.length) h += `<div class="note">Your nation has no formables yet — conquer more territory.</div>`;
+    for (const [k, f, p] of mine) { const why = canForm(S, G.player, k); h += `<div class="pol ${C.formed?.includes(k) ? 'act' : ''}"><div><b>${f.name}</b> <small>${f.req.map(t => G.esc(G.countries[t]?.name || t)).join(', ')}</small><div class="ld">${modText(f.mods)}</div><div class="bar"><i style="width:${Math.round(p.ratio * 100)}%"></i></div></div><button class="bb" data-form="${k}" ${why ? `disabled title="${G.esc(why)}"` : ''}>${C.formed?.includes(k) ? 'Formed' : 'Form'}</button></div>`; }
   }
   if (tab === 'laws') {
     let cat = '';
@@ -85,6 +92,7 @@ function politicsHTML(G) {
 function bindPolitics(G) {
   const S = G.S, C = S.countries[G.player];
   document.querySelectorAll('#pwin [data-tab]').forEach(b => b.onclick = () => { tab = b.dataset.tab; refreshPol(G); });
+  document.querySelectorAll('#pwin [data-form]').forEach(b => b.onclick = () => { const e = form(S, G.player, b.dataset.form, G.countries); if (e) return flash(b, e); G.log(`You formed the ${FORMABLES[b.dataset.form].name}!`); G.refreshOwners(); refreshPol(G); });
   document.querySelectorAll('#pwin [data-ideo]').forEach(b => b.onclick = () => { const to = b.dataset.ideo, cost = ideologyCost(to); if (C.pp < cost) return flash(b, `Needs ${cost} PP`); C.pp -= cost; C.ideology = to; G.log(`Your nation adopted ${to}`); refreshPol(G); G.updateTop(); });
   document.querySelectorAll('#pwin [data-law2]').forEach(b => b.onclick = () => {
     const k = b.dataset.law2, to = +b.dataset.lv, L = LAWS[k], cur = C.laws[k]; if (to === cur) return;

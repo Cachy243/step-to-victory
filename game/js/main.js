@@ -291,6 +291,7 @@ $('#btn-play').onclick = () => {
   initEconUI(G); initMilUI(G); initPolUI(G); G.labelsDirty = true;
   const cap = G.prov[G.countries[G.player].capital]; G.cam.x = cap.x; G.cam.y = cap.y; G.cam.zoom = 0.75; clampCam();
   G.r.sel = -1; G.r.dirty = true; updateTop(); drawDate(); setSpeed(0);
+  try { if (!localStorage.getItem('stv_help_seen')) $('#help').classList.remove('hidden'); } catch (e) { $('#help').classList.remove('hidden'); }
 };
 function updateTop() {
   const c = G.countries[G.player]; if (!c || !G.S) return; const C = G.S.countries[G.player];
@@ -319,6 +320,10 @@ $('#pause').onclick = () => setSpeed(G.speed ? 0 : (G.lastSpeed || 1));
 document.querySelectorAll('#speed i').forEach((el, i) => el.onclick = () => setSpeed(i + 1));
 function toggleEsc() { $('#escmenu').classList.toggle('hidden'); if (!$('#escmenu').classList.contains('hidden')) setSpeed(0); }
 $('#esc-resume').onclick = () => toggleEsc();
+const showHelp = () => $('#help').classList.remove('hidden');
+$('#help-close').onclick = () => { $('#help').classList.add('hidden'); try { localStorage.setItem('stv_help_seen', '1'); } catch (e) { } };
+$('#esc-help').onclick = () => { toggleEsc(); showHelp(); };
+addEventListener('keydown', e => { if (e.key === 'F1') { e.preventDefault(); showHelp(); } });
 $('#esc-menu').onclick = () => location.reload();
 $('#esc-save').onclick = () => { saveGame(); $('#esc-save').textContent = 'Saved ✓'; setTimeout(() => $('#esc-save').textContent = 'Save Game', 1500); };
 function saveGame() {

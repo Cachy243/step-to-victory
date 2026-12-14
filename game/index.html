@@ -80,10 +80,31 @@
   <div class="logo s">PAUSED</div>
   <button id="esc-resume" class="big">Resume</button>
   <button id="esc-save" class="big">Save Game</button>
+  <button id="esc-help" class="big">How to Play</button>
   <button id="esc-menu" class="big">Main Menu</button>
 </div></div>
 
 <div id="update" class="hidden"><span></span><button id="update-btn">Restart now</button><button id="update-later">Later</button></div>
+<div id="help" class="hidden"><div class="menu-box helpbox">
+  <div class="logo s">HOW TO PLAY</div>
+  <div class="hcols"><div>
+  <h4>Map</h4>
+  <p><b>Drag</b> or <b>WASD</b> to move · <b>Mouse wheel</b> to zoom · <b>Q / T / P</b> political, terrain and population map</p>
+  <h4>Time</h4>
+  <p><b>Space</b> pause · <b>1–5</b> game speed</p>
+  <h4>Army (Hearts of Iron style)</h4>
+  <p><b>Click</b> a division counter to select it · <b>Shift + drag</b> to box-select · <b>Right-click</b> a province to move or attack · <b>Esc</b> deselect.</p>
+  <p>In <b>Military (M)</b>: recruit divisions, <b>Assign front line</b> against a country, then switch <b>Offensive ON</b> so your divisions push forward by themselves. Set an <b>objective</b> to aim the attack.</p>
+  </div><div>
+  <h4>Going to war</h4>
+  <p>Open a foreign province → <b>Diplomacy</b> → <b>Justify</b> a war goal. When it finishes, declare war in <b>Diplomacy (G)</b>. Take 80% of the enemy (or its capital and most of the land) to make it capitulate.</p>
+  <h4>Economy</h4>
+  <p>Click your provinces to build <b>mines</b>, <b>factories</b> and <b>develop cities</b>. Sell resources in <b>Resources (R)</b> and set taxes and spending in <b>Economy (E)</b>. Meet the <b>Consumer Goods</b> demand for +25% stability.</p>
+  <h4>Panels</h4>
+  <p><b>E</b> Economy · <b>R</b> Resources · <b>B</b> Construction · <b>M</b> Military · <b>G</b> Diplomacy · <b>L</b> Politics · <b>K</b> Technology · <b>F1</b> this help · <b>F3</b> FPS · <b>Esc</b> menu / save</p>
+  </div></div>
+  <button id="help-close" class="big primary">Got it</button>
+</div></div>
 <div id="tip" class="hidden"></div>
 <div id="fps" class="hidden"></div>
 <script type="module" src="js/main.js"></script>

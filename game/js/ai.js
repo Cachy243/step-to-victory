@@ -2,6 +2,7 @@
 import { ownedProvinces, countryPop, aiEconomy, startBuild } from './sim.js';
 import { aiResearch } from './techs.js';
 import { aiPolitics } from './politics.js';
+import { aiForm } from './formables.js';
 import { UNITS, AIR, atWar, allies, startJustify, declareWar, endWar, createFront, borderProvinces, recruit, recruitCost } from './military.js';
 
 export const PERSONALITIES = {
@@ -55,6 +56,7 @@ export function aiDaily(S, day, log) {
     aiResearch(C, C.ai.personality); aiPolitics(S, tag, Math.random, C.ai.personality);
     aiMilitary(S, tag);
     aiWar(S, tag, log);
+    if (day % 30 === (C.ai.next * 6) % 30 && aiForm(S, tag, S.cmap, log)) S.ownerDirty = true;
   }
 }
 
@@ -63,8 +65,9 @@ function aiMilitary(S, tag) {
   const pop = countryPop(S, tag);
   const myUnits = Object.values(S.units).filter(u => u.tag === tag);
   const threat = enemies(S, tag).reduce((s, e) => s + power(S, e), 0) / Math.max(1, power(S, tag));
-  const target = Math.round(Math.max(2, pop / 2.2e6) * P.army * (1 + A.aggression / 20) * (C.atWar ? 1.6 + Math.min(1, threat * 0.3) : 1));
   const L = C.last; const bal = L ? L.balance : 0;
+  const afford = Math.floor(((L?.income.tax || 0) + (L?.income.market || 0) + (L?.income.trade || 0)) * (C.atWar ? 0.7 : 0.4) / 32000);
+  const target = Math.min(afford, Math.round(Math.max(2, pop / 2.2e6) * P.army * (1 + A.aggression / 20) * (C.atWar ? 1.6 + Math.min(1, threat * 0.3) : 1)));
   if (myUnits.length < target && C.recruits.length < 4 && (bal > 0 || C.atWar) && C.treasury > 15e6) {
     const cap = S.capitals[tag]; let at = S.provinces[cap]?.controller === tag ? cap : ownedProvinces(S, tag).find(p => p.controller === tag)?.id;
     if (at) {
@@ -79,7 +82,11 @@ function aiMilitary(S, tag) {
   const airport = ownedProvinces(S, tag).find(p => p.airport && p.controller === tag);
   if (airport && C.treasury > 60e6 && bal > 0 && (C.stock['Aircraft Parts'] || 0) >= 5 && C.recruits.filter(r => r.air).length < 1) recruit(S, tag, Math.random() < 0.6 ? 'fighter' : 'attacker', airport.id, true, 5);
   // demobilise a bit in long peace with a deficit
-  if (!C.atWar && bal < 0 && myUnits.length > 3 && C.treasury < 0) { const u = myUnits.find(u => u.type !== 'infantry') || myUnits[0]; delete S.units[u.id]; }
+  if (bal < 0 && (!C.atWar || C.treasury < 0)) {
+    if (myUnits.length > target && myUnits.length > 0) { const u = myUnits.find(u => u.type !== 'infantry' && !u.battle) || myUnits.find(u => !u.battle); if (u) delete S.units[u.id]; }
+    for (const k of ['research', 'education', 'healthcare', 'government', 'security']) if (C.econ[k] > 1) { C.econ[k]--; break; }
+    if (C.econ.military > 3 && !C.atWar) C.econ.military--;
+  } else if (bal > (L?.income.tax || 0) * 0.3 && C.treasury > 50e6) { for (const k of ['research', 'education', 'security', 'government', 'healthcare']) if (C.econ[k] < 4) { C.econ[k]++; break; } }
   // forts for defensive personalities on threatened borders
   if (P.forts && C.treasury > 50e6 && (C.stock.Steel || 0) >= 2) {
     const threatProv = ownedProvinces(S, tag).find(p => p.fort < 3 && S.meta.provinces[p.id - 1].adj.some(a => S.provinces[a].owner !== tag));
@@ -116,7 +123,7 @@ function aiWar(S, tag, log) {
     if (w[mine][0] !== tag) continue; // only war leaders sign peace
     const other = mine === 'att' ? 'def' : 'att';
     const ourP = w[mine].reduce((s, t) => s + power(S, t), 0), theirP = w[other].reduce((s, t) => s + power(S, t), 0);
-    const tired = C.warExhaustion > 30 + A.patience * 3 || (ourP < theirP * 0.4 && C.warExhaustion > 10);
+    const tired = C.warExhaustion > 30 + A.patience * 3 || (ourP < theirP * 0.4 && C.warExhaustion > 10) || C.treasury < -60e6;
     const days = (S.time - w.start) / 864e5;
     if (tired && days > 60) {
       const leader = w[other][0];

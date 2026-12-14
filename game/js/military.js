@@ -42,6 +42,9 @@ export function rank(xp) {
 export function attachMeta(S, meta) {
   Object.defineProperty(S, 'meta', { value: meta, enumerable: false, writable: true, configurable: true });
   S.capitals = Object.fromEntries(meta.countries.map(c => [c.tag, c.capital]));
+  Object.defineProperty(S, 'cmap', { value: Object.fromEntries(meta.countries.map(c => [c.tag, c])), enumerable: false, writable: true, configurable: true });
+  for (const id in (S.provinces || {})) if (!S.provinces[id].origin) S.provinces[id].origin = meta.provinces[id - 1].tag;
+  for (const t in (S.countries || {})) { const C = S.countries[t]; if (C.displayName && S.cmap[t]) { S.cmap[t].name = C.displayName; S.cmap[t].color = C.displayColor; } }
 }
 export function initMilitary(S, meta) {
   attachMeta(S, meta);
@@ -57,7 +60,10 @@ export function initMilitary(S, meta) {
   for (const tag in S.countries) {
     const provs = ownedProvinces(S, tag); if (!provs.length) continue;
     const pop = countryPop(S, tag);
-    const n = big[tag] ?? Math.max(1, Math.min(12, Math.round(pop / 2.5e6)));
+    let n = big[tag] ?? Math.max(1, Math.min(12, Math.round(pop / 2.5e6)));
+    const tax = S.countries[tag].last?.income?.tax ?? (S.countries[tag]._taxEst || 0);
+    n = Math.min(n, Math.floor(tax * 0.4 / 30000));
+    if (n <= 0) { if (tax > 12000 * 2) addUnit(S, tag, 'homeguard', S.provinces[meta.countries.find(c => c.tag === tag).capital].id); continue; }
     const cap = meta.countries.find(c => c.tag === tag).capital;
     const sorted = provs.sort((a, b) => b.pop - a.pop);
     for (let i = 0; i < n; i++) {

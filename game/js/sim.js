@@ -1,6 +1,7 @@
 // Step to Victory - simulation (economy, construction, national values). Runs every in-game day; economy ticks every 5 days.
 import { techMods, researchTick } from './techs.js';
 import { politicsMods, politicsTick, newYear } from './politics.js';
+import { formableMods } from './formables.js';
 import { RAW, MADE, ALL_RES, PRICE, BUY_MULT, IM, IM_RATE, FACTORIES, FACTORY_ORDER, BUILD, ECON_LAWS, DEPOSITS, START_TIER, IDEOLOGY, DEFAULT_IDEOLOGY } from './data.js';
 
 // deterministic RNG
@@ -13,7 +14,7 @@ export function newGame(meta, playerTag, difficulty) {
     const capital = meta.countries.find(c => c.tag === p.tag).capital === p.id;
     let tier = (START_TIER[p.tag] || 1) + (capital ? 1 : 0);
     if (p.pop < 150000) tier = Math.max(1, tier - 1);
-    S.provinces[p.id] = { id: p.id, owner: p.tag, controller: p.tag, pop: p.pop, tier: Math.min(8, tier), infra: Math.min(10, tier), factories: [], mine: false, institute: false, airport: capital || p.pop > 2e6, fort: 0, deposits: {} };
+    S.provinces[p.id] = { id: p.id, origin: p.tag, owner: p.tag, controller: p.tag, pop: p.pop, tier: Math.min(8, tier), infra: Math.min(10, tier), factories: [], mine: false, institute: false, airport: capital || p.pop > 2e6, fort: 0, deposits: {} };
   }
   // distribute deposits
   const byTag = {};
@@ -41,7 +42,7 @@ export function newGame(meta, playerTag, difficulty) {
     };
   }
   // starting treasury: ~ 30 ticks of tax
-  for (const tag in S.countries) { const C = S.countries[tag]; const r = computeTick(S, meta, tag, true); C.treasury = Math.round(r.income.tax * 30); C.manpower = Math.round(maxManpower(S, tag) * 0.6); }
+  for (const tag in S.countries) { const C = S.countries[tag]; const r = computeTick(S, meta, tag, true); C._taxEst = r.income.tax; C.treasury = Math.round(r.income.tax * 30); C.manpower = Math.round(maxManpower(S, tag) * 0.6); }
   return S;
 }
 
@@ -72,6 +73,7 @@ export function countryMods(S, tag, stockAfter) {
   const tm = techMods(C); C._techIdeo = tm.ideologyPower || 0;
   for (const x in tm) m[x] = (m[x] || 0) + tm[x];
   const pm = politicsMods(C); for (const x in pm) m[x] = (m[x] || 0) + pm[x];
+  const fm = formableMods(C); for (const x in fm) m[x] = (m[x] || 0) + fm[x];
   return m;
 }
 
