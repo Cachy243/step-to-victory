@@ -19,7 +19,7 @@
     <div class="sub">Europe &amp; the Mediterranean · 2019</div>
     <button id="btn-new" class="big">New Game</button>
     <button id="btn-load" class="big">Load Game</button>
-    <button class="big" disabled title="Coming soon">Settings</button>
+    <button id="btn-settings" class="big">Settings</button>
     <button id="btn-quit" class="big">Quit</button>
     <div id="ver" class="ver"></div>
   </div>
@@ -81,10 +81,19 @@
   <button id="esc-resume" class="big">Resume</button>
   <button id="esc-save" class="big">Save Game</button>
   <button id="esc-help" class="big">How to Play</button>
+  <button id="esc-settings" class="big">Settings</button>
   <button id="esc-menu" class="big">Main Menu</button>
 </div></div>
 
 <div id="update" class="hidden"><span></span><button id="update-btn">Restart now</button><button id="update-later">Later</button></div>
+<div id="settings" class="hidden"><div class="menu-box small">
+  <div class="logo s">SETTINGS</div>
+  <label class="diff"><span>Render resolution</span><select id="set-scale"><option value="1">100%</option><option value="0.75">75%</option><option value="0.5">50% (fastest)</option></select></label>
+  <label class="diff"><span>Autosave every 2 minutes</span><input type="checkbox" id="set-autosave"></label>
+  <label class="diff"><span>Show AI personalities</span><input type="checkbox" id="set-showai"></label>
+  <label class="diff"><span>Show FPS</span><input type="checkbox" id="set-fps"></label>
+  <button id="set-close" class="big primary">Done</button>
+</div></div>
 <div id="help" class="hidden"><div class="menu-box helpbox">
   <div class="logo s">HOW TO PLAY</div>
   <div class="hcols"><div>

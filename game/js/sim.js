@@ -81,6 +81,8 @@ export function countryMods(S, tag, stockAfter) {
 export function computeTick(S, meta, tag, dry = false) {
   const C = S.countries[tag]; const provs = ownedProvinces(S, tag);
   const mods = countryMods(S, tag); C._mods = mods; C.milMods = mods;
+  if (C.stability < 30) { mods.taxIncome -= 0.2; mods.factoryOutput -= 0.25; mods.ppGain = (mods.ppGain || 0) - 0.25; }   // strikes and protests
+  if (C.stability < 15) { mods.resourceOutput -= 0.3; mods.manpowerIncrease = (mods.manpowerIncrease || 0) - 0.5; }
   const taxLaw = ECON_LAWS.taxation.mods[C.econ.taxation];
   const facLaw = ECON_LAWS.factory.mods[C.econ.factory];
   const stock = { ...C.stock };

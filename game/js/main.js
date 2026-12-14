@@ -20,6 +20,15 @@ const G = window.G = {
   meta: null, prov: [], countries: {}, owner: [], ctag: [], player: null, mode: 'political', speed: 0, time: Date.UTC(2019, 0, 1, 8),
   cam: { x: 1500, y: 1700, zoom: 0.3, dpr: Math.min(window.devicePixelRatio || 1, 1.5) },
 };
+const SETTINGS = Object.assign({ scale: 1, autosave: true, showAI: false, fps: false }, (() => { try { return JSON.parse(localStorage.getItem('stv_settings') || '{}'); } catch (e) { return {}; } })());
+G.settings = SETTINGS;
+function applySettings() {
+  G.cam.dpr = Math.min(window.devicePixelRatio || 1, 1.5) * SETTINGS.scale;
+  document.querySelector('#fps').classList.toggle('hidden', !SETTINGS.fps);
+  if (G.S) G.S.showAI = SETTINGS.showAI;
+  try { localStorage.setItem('stv_settings', JSON.stringify(SETTINGS)); } catch (e) { }
+  if (G.r) resize();
+}
 
 async function boot() {
   $('#loading-text').textContent = 'Loading map…';
@@ -31,6 +40,7 @@ async function boot() {
   for (const p of meta.provinces) G.owner[p.id] = p.tag;
   const canvas = $('#map');
   G.r = new MapRenderer(canvas, meta, idImg, relImg);
+  applySettings();
   G.labels = $('#labels').getContext('2d');
   applyMode();
   resize(); window.addEventListener('resize', resize);
@@ -285,7 +295,7 @@ function pickNation(tag) {
 }
 $('#btn-play').onclick = () => {
   G.player = G.pickTag; $('#pick').classList.add('hidden'); $('#hud').classList.remove('hidden');
-  G.S = SIM.newGame(G.meta, G.player, $('#difficulty').value); G.S.time = G.time;
+  G.S = SIM.newGame(G.meta, G.player, $('#difficulty').value); G.S.time = G.time; G.S.showAI = SETTINGS.showAI;
   MIL.initMilitary(G.S, G.meta); AI.initAI(G.S); G.S.peaceOffers = []; initPolitics(G.S, Math.random); G.S.logFn = G.log;
   for (const tag in G.S.countries) SIM.computeTick(G.S, G.meta, tag, true);
   for (const tag in G.S.countries) { const u = MIL.upkeep(G.S, tag); G.S.countries[tag].armyUpkeep = u.money; G.S.countries[tag].armyOil = u.oil; }
@@ -341,7 +351,17 @@ $('#btn-load').onclick = () => {
   const cap = G.prov[G.countries[G.player].capital]; G.cam.x = cap.x; G.cam.y = cap.y; G.cam.zoom = 0.75; clampCam();
   applyMode(); initEconUI(G); initMilUI(G); initPolUI(G); updateTop(); drawDate(); setSpeed(0);
 };
-setInterval(() => { if (G.S && G.speed > 0) saveGame(); }, 120000);
+setInterval(() => { if (G.S && G.speed > 0 && SETTINGS.autosave) saveGame(); }, 120000);
+function openSettings() {
+  $('#set-scale').value = String(SETTINGS.scale); $('#set-autosave').checked = SETTINGS.autosave; $('#set-showai').checked = SETTINGS.showAI; $('#set-fps').checked = SETTINGS.fps;
+  $('#settings').classList.remove('hidden');
+}
+$('#btn-settings').onclick = openSettings;
+$('#esc-settings').onclick = () => { toggleEsc(); openSettings(); };
+$('#set-close').onclick = () => {
+  SETTINGS.scale = +$('#set-scale').value; SETTINGS.autosave = $('#set-autosave').checked; SETTINGS.showAI = $('#set-showai').checked; SETTINGS.fps = $('#set-fps').checked;
+  applySettings(); $('#settings').classList.add('hidden');
+};
 
 window.stvUpdateReady = (tag) => {
   const b = $('#update'); b.querySelector('span').textContent = `Update ${tag} downloaded.`; b.classList.remove('hidden');
