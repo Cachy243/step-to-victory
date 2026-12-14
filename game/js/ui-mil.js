@@ -2,6 +2,7 @@
 import * as MIL from './military.js';
 import { DOCTRINES, canDoctrine, adoptDoctrine, resetDoctrines, docCost, docState } from './doctrines.js';
 import { modText } from './ui-pol.js';
+import { drawModel } from './models.js';
 import { power, PERSONALITIES } from './ai.js';
 import { ownedProvinces, countryPop } from './sim.js';
 
@@ -18,6 +19,7 @@ export function initMilUI(G) {
     const k = e.key.toLowerCase();
     if (k === 'm') toggle(G, 'military'); if (k === 'g') toggle(G, 'diplomacy');
     if (k === 'escape' && (sel.size || fsel.size)) { sel.clear(); fsel.clear(); G.labelsDirty = true; }
+    if (k === 'v' && sel.size) splitSelection(G);
     if (k === 'f' && sel.size) toggle(G, 'military', true);
   });
 }
@@ -178,7 +180,8 @@ export function milRightClick(G, prov) {
   if (pickObjective) { const f = S.fronts[pickObjective]; if (f) f.objective = prov; pickObjective = null; refreshMil(G); return; }
   if (fsel.size && MIL.isSeaId(prov)) { if (!MIL.orderFleet(S, [...fsel], prov)) G.log('No sea route there'); G.labelsDirty = true; return; }
   if (!sel.size) return;
-  const n = MIL.orderMove(S, [...sel].filter(id => S.units[id]), prov);
+  const ids = [...sel].filter(id => S.units[id]); const st = S.nextId++; for (const id of ids) S.units[id].stack = st; // moving together = one stack
+  const n = MIL.orderMove(S, ids, prov);
   if (!n) G.log('No route to that province (you need to be at war or have access)');
   G.labelsDirty = true;
 }
@@ -189,7 +192,7 @@ export function drawUnits(G, c, toScreen) {
   const z = G.cam.zoom;
   const groups = {};
   const farOut = z < 0.38;
-  for (const u of Object.values(S.units)) { if (farOut && u.tag !== G.player && !MIL.atWar(S, G.player, u.tag)) continue; const k = u.prov + ':' + u.tag; (groups[k] = groups[k] || { prov: u.prov, tag: u.tag, us: [] }).us.push(u); }
+  for (const u of Object.values(S.units)) { if (farOut && u.tag !== G.player && !MIL.atWar(S, G.player, u.tag)) continue; const k = u.prov + ':' + u.tag + ':' + (u.tag === G.player ? (u.stack || 0) : 0); (groups[k] = groups[k] || { prov: u.prov, tag: u.tag, us: [] }).us.push(u); }
   G._counters = [];
   // movement arrows for selected / player units
   c.lineWidth = 2;
@@ -217,16 +220,22 @@ export function drawUnits(G, c, toScreen) {
     const list = perProv[pid]; const [qx, qy] = MIL.nodeXY(S, +pid); const [px, py] = toScreen(qx, qy);
     if (px < -60 || py < -40 || px > innerWidth + 60 || py > innerHeight + 40) continue;
     list.forEach((g, i) => {
-      const w = 34, h = 20, x = px - w / 2 + (i - (list.length - 1) / 2) * (w + 3), y = py + 6;
+      const w = 58, h = 30, x = px - w / 2 + (i - (list.length - 1) / 2) * (w + 3), y = py + 6;
       const col = G.countries[g.tag].color; const isSel = g.us.some(u => sel.has(u.id));
-      const mine = g.tag === G.player;
-      c.fillStyle = `rgb(${col})`; c.fillRect(x, y, w, h);
-      c.fillStyle = 'rgba(15,17,20,.85)'; c.fillRect(x + 7, y + 2, w - 9, h - 8);
+      const mine = g.tag === G.player; const n = g.us.length;
+      const cnt = {}; for (const u of g.us) cnt[u.type] = (cnt[u.type] || 0) + 1;
+      const types = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a]);
+      c.fillStyle = 'rgba(226,221,208,.95)'; c.fillRect(x, y, w, h);
+      c.fillStyle = `rgb(${col})`; c.fillRect(x, y, 5, h);
+      if (z >= 0.5) drawModel(c, types[0], x + 21, y + 13, 1.15, `rgb(${col})`);
+      else { c.fillStyle = '#222'; c.fillText(MIL.UNITS[types[0]].icon, x + 20, y + 13); }
+      c.fillStyle = '#16181c'; c.font = '700 12px Inter, Segoe UI, sans-serif'; c.fillText(String(n), x + 47, y + 10);
+      if (types.length > 1) { c.font = '600 9px sans-serif'; c.fillStyle = '#444'; c.fillText(types.slice(1, 3).map(t => MIL.UNITS[t].icon + cnt[t]).join(''), x + 46, y + 20); }
+      c.font = '600 11px Inter, Segoe UI, sans-serif';
       c.lineWidth = isSel ? 2.5 : 1; c.strokeStyle = isSel ? '#9cff8a' : mine ? '#f2e6c8' : '#111'; c.strokeRect(x, y, w, h);
-      c.fillStyle = '#fff'; const n = g.us.length; const ic = MIL.UNITS[g.us[0].type].icon;
-      c.fillText(n > 1 ? String(n) : ic, x + 7 + (w - 9) / 2, y + 8);
       const str = g.us.reduce((s, u) => s + u.str, 0) / n, org = g.us.reduce((s, u) => s + u.org, 0) / n;
       c.fillStyle = '#000'; c.fillRect(x + 1, y + h - 5, w - 2, 4); c.fillStyle = '#7cc36b'; c.fillRect(x + 1, y + h - 5, (w - 2) * org, 2); c.fillStyle = '#e0b75e'; c.fillRect(x + 1, y + h - 3, (w - 2) * str, 2);
+      if (g.us.some(u => u.landMs > 0)) { c.fillStyle = '#8fd0ff'; c.fillText('⚓', x - 7, y + 18); }
       if (g.us.some(u => !u.supplied && u.supplied !== undefined)) { c.fillStyle = '#ff5a4a'; c.fillText('!', x + w + 4, y + 6); }
       if (g.us.some(u => u.siege > 0)) { c.fillStyle = '#ffd35a'; c.fillText('⏳', x - 6, y + 6); }
       G._counters.push({ x, y, w, h, tag: g.tag, ids: g.us.map(u => u.id), prov: +pid });
@@ -240,14 +249,27 @@ export function drawUnits(G, c, toScreen) {
     if (px < -60 || py < -40 || px > innerWidth + 60 || py > innerHeight + 40) continue;
     fz[z].forEach((f, i) => {
       const n = Object.values(f.ships).reduce((a, b) => a + b, 0); if (!n) return;
-      const w = 34, h = 18, x = px - w / 2 + (i - (fz[z].length - 1) / 2) * (w + 3), y = py - 9;
+      const w = 58, h = 28, x = px - w / 2 + (i - (fz[z].length - 1) / 2) * (w + 3), y = py - 14;
       const col = G.countries[f.tag].color; const isSel = fsel.has(f.id);
-      c.fillStyle = `rgb(${col})`; c.fillRect(x, y, w, h); c.fillStyle = 'rgba(10,20,40,.85)'; c.fillRect(x + 7, y + 2, w - 9, h - 4);
+      const main = Object.keys(f.ships).filter(k => f.ships[k] > 0).sort((a, b) => (MIL.SHIPS[b].hp || 0) * f.ships[b] - (MIL.SHIPS[a].hp || 0) * f.ships[a])[0];
+      c.fillStyle = 'rgba(205,222,238,.95)'; c.fillRect(x, y, w, h); c.fillStyle = `rgb(${col})`; c.fillRect(x, y, 5, h);
+      if (z >= 0.5 && main) drawModel(c, main, x + 22, y + 15, 1.1, `rgb(${col})`); else { c.fillStyle = '#123'; c.fillText('⚓', x + 20, y + h / 2 + 1); }
       c.lineWidth = isSel ? 2.5 : 1; c.strokeStyle = isSel ? '#9cff8a' : f.tag === G.player ? '#f2e6c8' : '#111'; c.strokeRect(x, y, w, h);
-      c.fillStyle = '#cfe6ff'; c.fillText('⚓' + n, x + 7 + (w - 9) / 2, y + h / 2 + 1);
+      c.fillStyle = '#10161f'; c.fillText(String(n), x + 48, y + h / 2 + 1);
       if (f.path.length && (f.tag === G.player || z > 0.6)) { const [bx, by] = toScreen(...MIL.nodeXY(S, f.path[f.path.length - 1])); c.strokeStyle = 'rgba(140,200,255,.6)'; c.setLineDash([5, 4]); c.beginPath(); c.moveTo(px, py); c.lineTo(bx, by); c.stroke(); c.setLineDash([]); }
       G._counters.push({ x, y, w, h, tag: f.tag, ids: [f.id], prov: +z, fleet: true });
     });
+  }
+  // aircraft at their bases
+  if (z >= 0.45) {
+    const bases = {};
+    for (const a of Object.values(S.air || {})) { if (!a.count || (a.tag !== G.player && !MIL.atWar(S, G.player, a.tag))) continue; const k = a.base + ':' + a.tag; (bases[k] = bases[k] || { base: a.base, tag: a.tag, t: {} }).t[a.type] = (bases[k]?.t[a.type] || 0) + a.count; }
+    for (const b of Object.values(bases)) {
+      const p = G.prov[b.base]; if (!p) continue; const [px, py] = toScreen(p.x, p.y); if (px < -60 || py < -40 || px > innerWidth + 60 || py > innerHeight + 40) continue;
+      const col = `rgb(${G.countries[b.tag].color})`; let i = 0;
+      for (const [t, n] of Object.entries(b.t)) { const x = px - 30 + i * 26, y = py - 30; c.fillStyle = 'rgba(226,221,208,.9)'; c.fillRect(x - 12, y - 10, 26, 20); drawModel(c, t, x, y, 0.85, col); c.fillStyle = '#111'; c.font = '600 9px Inter, sans-serif'; c.fillText(String(n), x + 8, y + 6); i++; }
+    }
+    c.font = '600 11px Inter, Segoe UI, sans-serif';
   }
   if (S.navalBattles) for (const z in S.navalBattles) { if (S.time - S.navalBattles[z] > 3 * 3600e3) { delete S.navalBattles[z]; continue; } const [qx, qy] = MIL.nodeXY(S, +z); const [px, py] = toScreen(qx, qy); c.font = '16px sans-serif'; c.fillStyle = '#9fd0ff'; c.strokeStyle = '#000'; c.lineWidth = 3; c.strokeText('💥', px, py - 22); c.fillText('💥', px, py - 22); }
 }
@@ -317,4 +339,20 @@ function doctrinesHTML(G, C) {
   }
   if (have.length) h += `<div class="lv"><button data-dreset="${br}">Reset ${D.name} doctrines</button></div>`;
   return h;
+}
+
+// V: split the selected stack(s) in two halves (mixed stacks are split evenly by type); the new half stays selected
+function splitSelection(G) {
+  const S = G.S; const byProv = {};
+  for (const id of sel) { const u = S.units[id]; if (u && u.tag === G.player) (byProv[u.prov] = byProv[u.prov] || []).push(u); }
+  const moved = [];
+  for (const list of Object.values(byProv)) {
+    if (list.length < 2) continue;
+    const st = S.nextId++; const byType = {};
+    for (const u of list) (byType[u.type] = byType[u.type] || []).push(u);
+    let flip = 0;
+    for (const arr of Object.values(byType)) { const half = arr.length % 2 ? (flip++ % 2 ? Math.ceil(arr.length / 2) : Math.floor(arr.length / 2)) : arr.length / 2; for (const u of arr.slice(0, half)) { u.stack = st; moved.push(u.id); } }
+  }
+  if (!moved.length) return G.log('Select a stack with at least 2 divisions to split it (V)');
+  sel.clear(); for (const id of moved) sel.add(id); G.labelsDirty = true; refreshMil(G);
 }
