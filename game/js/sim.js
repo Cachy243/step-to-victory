@@ -2,6 +2,7 @@
 import { techMods, researchTick } from './techs.js';
 import { politicsMods, politicsTick, newYear } from './politics.js';
 import { formableMods } from './formables.js';
+import { genInvestments, localMod } from './investments.js';
 import { RAW, MADE, ALL_RES, PRICE, BUY_MULT, IM, IM_RATE, FACTORIES, FACTORY_ORDER, BUILD, ECON_LAWS, DEPOSITS, START_TIER, IDEOLOGY, DEFAULT_IDEOLOGY } from './data.js';
 
 // deterministic RNG
@@ -97,7 +98,7 @@ export function computeTick(S, meta, tag, dry = false) {
     const occ = p.controller !== p.owner;
     const infraMult = 1 + (p.infra - 1) / 9;
     for (const r in p.deposits) {
-      let a = p.deposits[r] * infraMult * (1 + mods.resourceOutput);
+      let a = p.deposits[r] * infraMult * (1 + mods.resourceOutput + localMod(S, p, 'resourceOutput'));
       if (p.mine) a *= diamondOk ? 2 : 1.25;
       if (occ) a *= 0.25;
       if (p.blockaded) a *= 0.6;
@@ -111,7 +112,7 @@ export function computeTick(S, meta, tag, dry = false) {
   for (const type of FACTORY_ORDER) {
     const F = FACTORIES[type];
     let count = 0, popw = 0;
-    for (const p of provs) for (const f of p.factories) if (f === type && p.controller === p.owner) { count++; popw += Math.min(1, p.pop / 1e6) * (1 + (p.infra - 1) / 9); }
+    for (const p of provs) for (const f of p.factories) if (f === type && p.controller === p.owner) { count++; popw += Math.min(1, p.pop / 1e6) * (1 + (p.infra - 1) / 9) * (1 + localMod(S, p, 'factoryOutput')); }
     if (!count) continue;
     let sat = 1;
     for (const r in F.input) { const need = F.input[r] * count * facLaw.fIn * Math.max(0.5, 1 + (mods.factoryInput || 0)); sat = Math.min(sat, need > 0 ? Math.max(0, stock[r]) / need : 1); }
@@ -147,7 +148,7 @@ export function computeTick(S, meta, tag, dry = false) {
   const conscTax = CONSC[C.conscription].tax;
   for (const p of provs) {
     if (p.controller !== p.owner) continue;
-    income.tax += (p.blockaded ? 0.75 : 1) * p.pop * 0.04 * (1 + 0.3 * (p.tier - 1)) * taxLaw.taxMult * stabF * (1 + mods.taxIncome + conscTax) * (1 - C.corruption / 200);
+    income.tax += (p.blockaded ? 0.75 : 1) * p.pop * 0.04 * (1 + 0.3 * (p.tier - 1)) * taxLaw.taxMult * stabF * (1 + mods.taxIncome + conscTax + localMod(S, p, 'taxIncome')) * (1 - C.corruption / 200);
   }
   // expenses
   for (const k of ['security', 'government', 'healthcare', 'education', 'research', 'anticorruption']) expense.laws += spendingCost(S, tag, k) * Math.max(0.2, 1 + (mods.spendingCost || 0) + (k === 'security' ? mods.securityCost || 0 : 0) + (k === 'healthcare' ? mods.healthCost || 0 : 0));
@@ -179,7 +180,8 @@ export function computeTick(S, meta, tag, dry = false) {
   C.stabilityGoal = goal; C.stability += Math.sign(goal - C.stability) * Math.min(1.5, Math.abs(goal - C.stability));
   C.corruption = Math.max(0, Math.min(100, C.corruption + (-0.25 + pop / 2.5e8) + mods.corruption));
   const growth = 0.0006 + (mods.popGrowth || 0) * 0.05 + (cgMet ? 0.0002 : -0.0002);
-  for (const p of provs) if (p.controller === p.owner) p.pop = Math.round(p.pop * (1 + growth / 2));
+  for (const p of provs) if (p.controller === p.owner) p.pop = Math.round(p.pop * (1 + growth / 2 + localMod(S, p, 'popGrowth') * 0.05));
+  if (S.day % 15 === 0) genInvestments(S, tag, Math.random, provs);
   const mmax = maxManpower(S, tag) * (1 + Math.max(-0.5, (mods.manpowerIncrease || 0)) * 0.5);
   C.manpower = Math.min(mmax, C.manpower + mmax * 0.04 * (1 + (mods.manpowerIncrease || 0)) * (C.stability / 100 + 0.5));
   C.fuel = fuel; C.readiness = ECON_LAWS.military.mods[C.econ.military].readiness * (C.treasury < 0 ? 0.8 : 1);

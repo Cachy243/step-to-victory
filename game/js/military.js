@@ -110,7 +110,7 @@ export function initMilitary(S, meta) {
       const type = i % 5 === 3 && pop > 8e6 ? 'tank' : i % 7 === 5 && pop > 8e6 ? 'artillery' : 'infantry';
       addUnit(S, tag, type, p.id);
     }
-    if (pop > 5e6) addAir(S, tag, 'fighter', cap, Math.min(60, Math.round(pop / 1.2e6)));
+    if (pop > 5e6) addAir(S, tag, 'fighter', cap, Math.min(30, Math.round(pop / 2.5e6)));
     const NAVY = { GBR: { destroyer: 3, frigate: 6, submarine: 2 }, FRA: { destroyer: 2, frigate: 6, submarine: 2 }, ITA: { destroyer: 2, frigate: 6, submarine: 2 }, RUS: { destroyer: 2, frigate: 4, submarine: 3 },
       TUR: { frigate: 8, submarine: 3 }, ESP: { frigate: 5, submarine: 1 }, GRC: { frigate: 6, submarine: 2 }, DEU: { frigate: 5, submarine: 2 }, EGY: { frigate: 4, submarine: 2 }, DZA: { frigate: 3, submarine: 1 },
       NLD: { frigate: 4, submarine: 1 }, NOR: { frigate: 3, submarine: 2 }, SWE: { frigate: 3, submarine: 2 }, POL: { frigate: 1, submarine: 1 }, ISR: { frigate: 2, submarine: 2 }, PRT: { frigate: 3 }, DNK: { frigate: 3 }, UKR: { frigate: 1 } };

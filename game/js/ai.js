@@ -3,6 +3,7 @@ import { ownedProvinces, countryPop, aiEconomy, startBuild } from './sim.js';
 import { aiResearch } from './techs.js';
 import { aiPolitics } from './politics.js';
 import { aiForm } from './formables.js';
+import { acceptInvestment, canInvest } from './investments.js';
 import { hireGeneral, SHIPS, recruitShip, orderFleet, isSeaId, findPath, UNITS, AIR, atWar, allies, startJustify, declareWar, endWar, createFront, borderProvinces, recruit, recruitCost } from './military.js';
 
 export const PERSONALITIES = {
@@ -56,6 +57,7 @@ export function aiDaily(S, day, log) {
     aiResearch(C, C.ai.personality); aiPolitics(S, tag, Math.random, C.ai.personality);
     aiMilitary(S, tag);
     aiWar(S, tag, log);
+    if ((C.investments || []).length && (C.last?.balance || 0) > 0) { const o = C.investments.filter(o => !o.shady || C.ai.personality === 'opportunist').find(o => !canInvest(S, tag, o) && C.treasury - o.money > 40e6); if (o) acceptInvestment(S, tag, o.id); }
     if (day % 30 === (C.ai.next * 6) % 30 && aiForm(S, tag, S.cmap, log)) S.ownerDirty = true;
   }
 }

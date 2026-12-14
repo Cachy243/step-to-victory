@@ -1,5 +1,6 @@
 // Step to Victory - economy UI panels
 import * as SIM from './sim.js';
+import { acceptInvestment, canInvest, investTypeName, INVEST_TYPES } from './investments.js';
 import { RAW, MADE, PRICE, BUY_MULT, IM, IM_RATE, FACTORIES, ECON_LAWS, BUILD } from './data.js';
 
 const $ = (s) => document.querySelector(s);
@@ -46,6 +47,10 @@ function economyHTML(G) {
     row('Stability', `${Math.round(C.stability)}% <small>(goal ${Math.round(C.stabilityGoal ?? C.stability)}%)</small>`) +
     row('Corruption', C.corruption.toFixed(1) + '%') + row('Consumer Goods', L.cgMet ? '<span class="pos">Demand met (+25% stability)</span>' : `<span class="neg">Shortage (need ${n1(L.cgNeed)} / 5 days)</span>`) +
     row('Ideology', G.esc(C.ideology));
+  const inv = (C.investments || []).filter(o => o.expires > S.day);
+  h += `<h4>Investments (${inv.length})</h4>` + (inv.length ? inv.map(o => { const T = INVEST_TYPES.find(t => t.key === o.type); const why = canInvest(S, G.player, o); return `<div class="pol${o.shady ? ' shady' : ''}"><div><b>${investTypeName(o.type)}</b> in ${G.esc(G.prov[o.prov].name)} <small>by ${G.esc(o.company)}${o.shady ? ' · <span class="neg">shady deal: +corruption</span>' : ''} · expires in ${o.expires - S.day} days</small>
+    <div class="ld">${T.kind === 'dev' ? 'City tier +1 · ' : T.kind === 'infra' ? 'Infrastructure +1 · ' : T.kind === 'mine' ? 'Builds a mine · ' : T.kind === 'factory' ? 'Builds a ' + o.sub + ' factory · ' : T.kind === 'airport' ? 'Builds an airport · ' : T.kind === 'shipyard' ? 'Builds a shipyard · ' : ''}${Object.entries(T.mod).map(([k, v]) => k.replace(/([A-Z])/g, ' $1').toLowerCase() + ' +' + (v * 100).toFixed(1).replace('.0', '') + '%').join(', ')} for ${T.days} days</div>
+    <div class="ld">${money(G, o.money)} · ${o.pp} PP${Object.keys(o.res).length ? ' · ' + Object.entries(o.res).map(([r, a]) => a + ' ' + r).join(', ') : ''}</div></div><div class="col"><button class="bb" data-inv="${o.id}" ${why ? `disabled title="${G.esc(why)}"` : ''}>Invest</button><button class="bb" data-invx="${o.id}">Dismiss</button></div></div>`; }).join('') : '<div class="note">No offers right now — new ones appear every 15 days.</div>');
   h += `<h4>Economic Laws</h4>`;
   for (const key of ['taxation', 'factory', 'military']) {
     const Lw = ECON_LAWS[key]; const lv = C.econ[key];
@@ -72,6 +77,8 @@ function lawText(key, lv) {
 function bindEconomy(G) {
   const C = G.S.countries[G.player];
   document.querySelectorAll('#win [data-law]').forEach(b => b.onclick = () => { C.econ[b.dataset.law] = +b.dataset.lv; refreshPanels(G); G.updateTop(); });
+  document.querySelectorAll('#win [data-inv]').forEach(b => b.onclick = () => { const e = acceptInvestment(G.S, G.player, +b.dataset.inv); if (e) flash(b, e); else { G.log('Investment approved'); refreshPanels(G); G.updateTop(); } });
+  document.querySelectorAll('#win [data-invx]').forEach(b => b.onclick = () => { C.investments = C.investments.filter(o => o.id !== +b.dataset.invx); refreshPanels(G); });
   document.querySelectorAll('#win [data-sub]').forEach(b => b.onclick = () => { if (C.pp < 25 && +b.dataset.sub !== C.econ.subsidization) return flash(b, 'Needs 25 PP'); if (+b.dataset.sub !== C.econ.subsidization) C.pp -= 25; C.econ.subsidization = +b.dataset.sub; refreshPanels(G); G.updateTop(); });
   document.querySelectorAll('#win [data-consc]').forEach(b => b.onclick = () => {
     const i = +b.dataset.consc; if (SIM.CONSCRIPTION[i].war && !C.atWar) return flash(b, 'Only during war');
