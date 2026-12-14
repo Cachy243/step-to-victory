@@ -153,8 +153,14 @@ export function computeTick(S, meta, tag, dry = false) {
   for (const k of ['security', 'government', 'healthcare', 'education', 'research', 'anticorruption']) expense.laws += spendingCost(S, tag, k) * Math.max(0.2, 1 + (mods.spendingCost || 0) + (k === 'security' ? mods.securityCost || 0 : 0) + (k === 'healthcare' ? mods.healthCost || 0 : 0));
   expense.military = (C.armyUpkeep || 0) * ECON_LAWS.military.mods[C.econ.military].milUpkeep * Math.max(0.2, 1 + (mods.milUpkeep || 0));
   expense.buildings = provs.reduce((a, p) => a + p.fort * 150000 + (p.institute ? 200000 : 0), 0);
-  const totalIn = income.tax + income.resources + income.trade + income.market;
-  const totalOut = expense.laws + expense.trade + expense.military + expense.buildings;
+  // puppets pay 30% of their tax income, war reparations 25% (Rise of Nations)
+  income.puppets = 0; expense.tribute = 0;
+  if (C.overlord && S.countries[C.overlord]?.alive) expense.tribute += income.tax * 0.30;
+  for (const t in S.countries) { const P2 = S.countries[t]; if (P2.overlord === tag && P2.alive && P2.last) income.puppets += P2.last.income.tax * 0.30; }
+  for (const r of (S.reparations || [])) { if (r.until < S.time) continue; if (r.from === tag) expense.tribute += income.tax * r.rate; if (r.to === tag && S.countries[r.from]?.last) income.puppets += S.countries[r.from].last.income.tax * r.rate; }
+  const totalIn = income.tax + income.resources + income.trade + income.market + income.puppets;
+  const totalOut = expense.laws + expense.trade + expense.military + expense.buildings + expense.tribute;
+  if (!dry && S.day % 30 === 0 && S.reparations) S.reparations = S.reparations.filter(r => r.until >= S.time);
   const res = { fuel, income, expense, balance: totalIn - totalOut, prod, cons, stock, cgNeed, cgMet, mods, factoryStatus, diamondOk };
   if (dry) return res;
   // apply

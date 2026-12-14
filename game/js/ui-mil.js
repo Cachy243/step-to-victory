@@ -117,8 +117,9 @@ function diplomacyHTML(G) {
       <div class="er"><span>Military strength</span><b>${Math.round(power(S, t) / Math.max(1, power(S, tag)) * 100)}% of yours</b></div>
       <div class="er"><span>Personality</span><b>${S.showAI && C.ai ? PERSONALITIES[C.ai.personality].name : 'Unknown'}</b></div>
       <div class="er"><span>Allies</span><b>${al.length ? al.slice(0, 8).map(x => G.esc(cname(G, x))).join(', ') + (al.length > 8 ? '…' : '') : 'None'}</b></div>
+      ${C.overlord ? `<div class="er"><span>Puppet of</span><b>${G.esc(cname(G, C.overlord))}</b></div>` : ''}
       <div class="er"><span>Justification time</span><b>${MIL.justifyDays(S, t)} days</b></div>`;
-    if (!MIL.atWar(S, tag, t)) h += `<div class="lv"><button data-just="Conquest" title="25 Political Power">Justify: Conquest</button><button data-just="Subjugate" title="40 Political Power">Justify: Subjugate</button><button data-just="Liberation" title="40 Political Power">Justify: Liberation</button></div>`;
+    if (!MIL.atWar(S, tag, t)) h += `<div class="lv"><button data-just="Conquest" title="25 Political Power — you keep the provinces you occupy">Justify: Conquest</button><button data-just="Subjugate" title="40 Political Power — the defeated country becomes your puppet and pays you 30% of its income">Justify: Subjugate</button><button data-just="Liberation" title="40 Political Power">Justify: Liberation</button></div>`;
   } else h += `<div class="note">Click a foreign province, then “Diplomacy” in its panel, to act on that country.</div>`;
   h += `<h4>Options</h4><label class="diff"><span>Show AI personalities</span><input type="checkbox" id="show-ai" ${S.showAI ? 'checked' : ''}></label>`;
   return h;

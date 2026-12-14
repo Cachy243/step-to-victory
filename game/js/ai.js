@@ -161,6 +161,7 @@ function aiWar(S, tag, log) {
       else { const L = S.countries[leader]; if (L.warExhaustion > 20 || theirP < ourP * 1.3) endWar(S, w, null, S.meta, log); }
     }
   }
+  if (C.overlord) return; // puppets don't start wars
   if (C.atWar && P.aggression < 8) return;
   if (S.wars.some(w => w.att.includes(tag) || w.def.includes(tag)) && A.ambition < 8) return;
   // declare when justified
@@ -178,7 +179,7 @@ function aiWar(S, tag, log) {
   const chance = (A.aggression + A.ambition) / 1100 * (demo ? 0.45 : 1) * (S.difficulty === 'Hard' ? 1.3 : S.difficulty === 'Easy' ? 0.7 : 1);
   if (Math.random() > chance) return;
   const bloc = (S.blocs?.EU || []);
-  const cands = neighbours(S, tag).filter(t => !allies(S, tag).has(t) && !atWar(S, tag, t) && !(bloc.includes(tag) && bloc.includes(t)));
+  const cands = neighbours(S, tag).filter(t => S.countries[t].overlord !== tag && C.overlord !== t && !allies(S, tag).has(t) && !atWar(S, tag, t) && !(bloc.includes(tag) && bloc.includes(t)));
   let best = null, bs = 0;
   const totalPop = Object.keys(S.countries).reduce((s, t) => s + (S.countries[t].alive ? countryPop(S, t) : 0), 0);
   for (const t of cands) {
@@ -191,5 +192,5 @@ function aiWar(S, tag, log) {
     if (A.memory[t]) sc *= 1.3;
     if (sc > bs) { bs = sc; best = t; }
   }
-  if (best && bs > 1.6 - A.risk * 0.07) { if (!startJustify(S, tag, best, 'Conquest') && best === S.player) log(`${tag} started justifying a war against you!`, tag); }
+  if (best && bs > 1.6 - A.risk * 0.07) { if (!startJustify(S, tag, best, (P.pacts || A.personality === 'diplomat' || countryPop(S, best) > countryPop(S, tag) * 0.6) && Math.random() < 0.5 ? 'Subjugate' : 'Conquest') && best === S.player) log(`${tag} started justifying a war against you!`, tag); }
 }

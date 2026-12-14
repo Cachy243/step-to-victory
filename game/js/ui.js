@@ -39,8 +39,8 @@ function economyHTML(G) {
   const L = C.last || SIM.computeTick(S, G.meta, G.player, true);
   const row = (k, v, cls = '') => `<div class="er ${cls}"><span>${k}</span><b>${v}</b></div>`;
   let h = `<div class="cols"><div><h4>Income / 5 days</h4>` +
-    row('Tax', money(G, L.income.tax)) + row('Resources', money(G, L.income.resources)) + row('Trade', money(G, L.income.trade)) + row('Internal Market', money(G, L.income.market)) +
-    `</div><div><h4>Expenses / 5 days</h4>` + row('Economic Laws', money(G, L.expense.laws)) + row('Trade Imports', money(G, L.expense.trade)) + row('Military Upkeep', money(G, L.expense.military)) + row('Buildings', money(G, L.expense.buildings)) +
+    row('Tax', money(G, L.income.tax)) + row('Resources', money(G, L.income.resources)) + row('Trade', money(G, L.income.trade)) + row('Internal Market', money(G, L.income.market)) + row('Puppets & Reparations', money(G, L.income.puppets || 0)) +
+    `</div><div><h4>Expenses / 5 days</h4>` + row('Economic Laws', money(G, L.expense.laws)) + row('Trade Imports', money(G, L.expense.trade)) + row('Military Upkeep', money(G, L.expense.military)) + row('Buildings', money(G, L.expense.buildings)) + row('Tribute & Reparations', money(G, L.expense.tribute || 0)) +
     `</div></div>` + row('Balance', money(G, L.balance), L.balance >= 0 ? 'pos big' : 'neg big') +
     row('Treasury', money(G, C.treasury)) +
     row('Stability', `${Math.round(C.stability)}% <small>(goal ${Math.round(C.stabilityGoal ?? C.stability)}%)</small>`) +

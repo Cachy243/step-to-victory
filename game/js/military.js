@@ -153,6 +153,7 @@ export function declareWar(S, tag, target, log) {
   const j = S.justify.find(j => j.tag === tag && j.target === target && j.done);
   if (!j) return 'You must justify a war goal first';
   if (atWar(S, tag, target)) return 'Already at war';
+  if (S.countries[target].overlord === tag) return 'Your puppet';
   S.justify = S.justify.filter(x => x !== j);
   const w = { id: S.nextId++, att: [tag], def: [target], start: S.time, goal: j.kind, leaderA: tag, leaderD: target };
   S.wars.push(w);
@@ -161,6 +162,8 @@ export function declareWar(S, tag, target, log) {
     const A = S.alliances[k];
     if (A.includes(target) && !A.includes(tag)) for (const t of A) if (t !== target && !w.def.includes(t) && !w.att.includes(t) && S.countries[t]?.alive && (S.countries[t].ai?.loyalty ?? 6) >= 4) w.def.push(t);
   }
+  for (const [t, C2] of Object.entries(S.countries)) if (C2.alive && C2.overlord) { if (w.att.includes(C2.overlord) && !w.att.includes(t) && !w.def.includes(t)) w.att.push(t); else if (w.def.includes(C2.overlord) && !w.def.includes(t) && !w.att.includes(t)) w.def.push(t); }
+  if (S.countries[target].overlord && !w.def.includes(S.countries[target].overlord) && S.countries[target].overlord !== tag) w.def.push(S.countries[target].overlord);
   for (const t of [...w.att, ...w.def]) S.countries[t].atWar = true;
   log && log(`${tag} declared war on ${target}${w.def.length > 1 ? ' (' + (w.def.length - 1) + ' allies joined)' : ''}`);
   return null;
@@ -168,7 +171,17 @@ export function declareWar(S, tag, target, log) {
 export function endWar(S, w, winner, meta, log) {
   // transfer occupied provinces: winner side keeps what it controls of the loser side
   const loserSide = winner === 'att' ? w.def : w.att; const winSide = winner === 'att' ? w.att : w.def;
-  if (winner) for (const id in S.provinces) { const p = S.provinces[id]; if (loserSide.includes(p.owner) && winSide.includes(p.controller)) p.owner = p.controller; }
+  const subjugate = winner === 'att' && w.goal === 'Subjugate';
+  if (winner && !subjugate) for (const id in S.provinces) { const p = S.provinces[id]; if (loserSide.includes(p.owner) && winSide.includes(p.controller)) p.owner = p.controller; }
+  if (winner) {
+    const wl = winSide[0];
+    for (const t of loserSide) {
+      const L = S.countries[t], Wc = S.countries[wl]; if (!L || !Wc) continue;
+      if (L.treasury > 0) { const take = L.treasury * 0.5; L.treasury -= take; Wc.treasury += take; }
+      S.reparations = S.reparations || []; S.reparations.push({ from: t, to: wl, until: S.time + 365 * 864e5, rate: 0.25 });
+      if (subjugate && t === w.def[0]) { L.overlord = wl; for (const id in S.provinces) { const p = S.provinces[id]; if (p.owner === t) p.controller = t; } log && log(`${t} became a puppet of ${wl}`); }
+    }
+  }
   for (const id in S.provinces) { const p = S.provinces[id]; if ([...w.att, ...w.def].includes(p.owner) && p.controller !== p.owner && !S.wars.some(x => x !== w && atWar(S, p.owner, p.controller))) p.controller = p.owner; }
   S.wars = S.wars.filter(x => x !== w);
   for (const t of [...w.att, ...w.def]) {
