@@ -22,6 +22,18 @@ def read_ver(folder):
         return (0,)
 
 
+def apply_pending():
+    # an update downloaded while the game was running is moved into place on the next start
+    tmp = os.path.join(DATA, 'game_new')
+    if os.path.isfile(os.path.join(tmp, 'index.html')) and read_ver(tmp) > read_ver(USERGAME):
+        try:
+            old = os.path.join(DATA, 'game_old'); shutil.rmtree(old, ignore_errors=True)
+            if os.path.isdir(USERGAME): os.rename(USERGAME, old)
+            os.rename(tmp, USERGAME); shutil.rmtree(old, ignore_errors=True)
+        except Exception as e:
+            print('could not apply update yet:', e)
+
+
 def game_folder():
     if os.path.isfile(os.path.join(USERGAME, 'index.html')) and read_ver(USERGAME) > read_ver(BUNDLED):
         return USERGAME
@@ -68,12 +80,15 @@ def check_update(api):
             z.extractall(tmp)
         if not os.path.isfile(os.path.join(tmp, 'index.html')):
             return
-        old = os.path.join(DATA, 'game_old')
-        shutil.rmtree(old, ignore_errors=True)
-        if os.path.isdir(USERGAME):
-            os.rename(USERGAME, old)
-        os.rename(tmp, USERGAME)
-        shutil.rmtree(old, ignore_errors=True)
+        try:
+            old = os.path.join(DATA, 'game_old')
+            shutil.rmtree(old, ignore_errors=True)
+            if os.path.isdir(USERGAME):
+                os.rename(USERGAME, old)
+            os.rename(tmp, USERGAME)
+            shutil.rmtree(old, ignore_errors=True)
+        except OSError:
+            pass  # files in use: apply_pending() installs it on the next start
         if api._window:
             api._window.evaluate_js(f'window.stvUpdateReady && window.stvUpdateReady({json.dumps(tag)})')
     except Exception as e:  # offline or rate limited: just play the current version
@@ -82,6 +97,7 @@ def check_update(api):
 
 def main():
     api = Api()
+    apply_pending()
     folder = game_folder()
     win = webview.create_window('Step to Victory', url=os.path.join(folder, 'index.html'), js_api=api,
                                 width=1600, height=900, min_size=(1024, 640), background_color='#11151B')
