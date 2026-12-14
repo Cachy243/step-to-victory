@@ -414,7 +414,7 @@ export function hourly(S, log) {
   const byProv = indexUnits(S);
   for (const id in S.units) {
     const u = S.units[id]; if (!u) continue;
-    if (u.battle) continue;
+    if (u.battle) { if (S.battles[u.battle]) continue; u.battle = null; }
     if (isSeaId(u.prov)) { // at sea: transports are vulnerable to enemy fleets
       const danger = seaDanger(S, u.tag, u.prov);
       if (danger > 0) { u.str = Math.max(0, u.str - 0.03 * danger); u.org = Math.max(0, u.org - 0.05); if (u.str <= 0.02) { delete S.units[u.id]; log && log(`A ${UNITS[u.type].name} division of ${u.tag} was sunk at sea`, u.tag); continue; } }
