@@ -1,5 +1,6 @@
 // Step to Victory - military: divisions, HOI4-style movement and hourly combat, fronts, air wings, wars
 import { ownedProvinces, countryPop } from './sim.js';
+import { docMods, docState } from './doctrines.js';
 
 // Unit costs follow the Rise of Nations (Roblox) wiki. Combat stats are our own HOI4-style values.
 export const UNITS = {
@@ -51,26 +52,6 @@ export function neighbors(S, id) {
   if (isSeaId(id)) { const z = S.seaMap[id]; return z ? z.nb : []; }
   const p = S.meta.provinces[id - 1]; return p._nb || (p._nb = [...p.adj, ...(p.sea || []).map(z => 60000 + z)]);
 }
-export const LAND_DOCTRINES = {
-  none: { name: 'None', mods: {} },
-  static: { name: 'Static Lines', desc: 'Defense, entrenchment and fortifications', mods: { groundDef: 0.15, artAtk: 0.1, entrench: 0.25, fortCost: -0.2, manpower: 0.05, stability: 3, mpGain: 0.1, atkVsEntrenched: -0.15 } },
-  massed: { name: 'Massed Attack', desc: 'Cheap, numerous infantry', mods: { infCost: -0.2, infManpower: -0.25, infUpkeep: -0.2, recruitTime: -0.25, reinforce: 0.3, manpower: 0.15, weGain: -0.2, infXp: -25 } },
-  special: { name: 'Specialization', desc: 'Elite infantry: quality over quantity', mods: { infAtk: 0.2, infDef: 0.15, infXp: 30, terrainAtk: 0.15, infManpower: 0.2, infUpkeep: 0.2, recruitTime: 0.35, manpower: -0.1 } },
-  manoeuvre: { name: 'Manoeuvre Warfare', desc: 'Tanks, speed and breakthroughs', mods: { tankAtk: 0.25, tankSpeed: 0.2, tankXp: 20, groundAtk: 0.05, atkVsEntrenched: 0.15, mpGain: 0.1, groundDef: -0.08, tankUpkeep: 0.25, weGain: 0.15 } },
-};
-export const AIR_DOCTRINES = {
-  none: { name: 'None', m: {} },
-  mass: { name: 'Mass Production', desc: 'Airports need only 250K people, aircraft 20% cheaper', m: { airCost: -0.2 } },
-  supremacy: { name: 'Special Training: Aerial Supremacy', desc: 'Fighters +25% air combat', m: { fighter: 0.25, airAtk: 0.05 } },
-  bombing: { name: 'Special Training: Strategic Bombing', desc: 'Bombers +35% damage', m: { bomber: 0.35 } },
-  cas: { name: 'Special Training: Close Air Support', desc: 'Attackers +30% ground support', m: { attacker: 0.30 } },
-};
-export const NAVAL_DOCTRINES = {
-  none: { name: 'None', m: {} },
-  grand: { name: 'Grand Fleet', desc: 'Battleships and carriers +20% attack, 15% cheaper', m: { capital: 0.20, capitalCost: -0.15 } },
-  light: { name: 'Light Flotilla', desc: 'Destroyers and frigates +25% attack, 20% cheaper', m: { light: 0.25, lightCost: -0.20 } },
-  sub: { name: 'Submarine Warfare', desc: 'Submarines +35% attack and harder to hit', m: { sub: 0.35 } },
-};
 const TERRAIN = { // attacker attack multiplier, tank extra, movement cost, defender entrench bonus
   plains: { atk: 1, tank: 1, move: 1, ent: 1 }, desert: { atk: 1, tank: 1, move: 1.1, ent: 1, attr: 0.002 }, forest: { atk: 0.85, tank: 0.75, move: 1.35, ent: 1.15 },
   hills: { atk: 0.8, tank: 0.8, move: 1.4, ent: 1.25 }, mountains: { atk: 0.6, tank: 0.55, move: 1.9, ent: 1.5 }, urban: { atk: 0.75, tank: 0.6, move: 1.2, ent: 1.3 },
@@ -101,7 +82,7 @@ export function initMilitary(S, meta) {
   attachMeta(S, meta);
   S.units = {}; S.air = {}; S.fleets = {}; S.nextId = 1; S.battles = {}; S.wars = []; S.justify = []; S.fronts = {}; S.relations = {};
   S.alliances = {}; S.blocs = {}; // every nation starts without allies or organizations
-  for (const tag in S.countries) { const C = S.countries[tag]; C.recruits = []; C.doctrine = 'none'; C.atWar = false; }
+  for (const tag in S.countries) { const C = S.countries[tag]; C.recruits = []; docState(C); C.atWar = false; }
   // starting armies scaled to population (roughly 2019 force sizes)
   const big = { RUS: 60, TUR: 40, UKR: 22, FRA: 22, GBR: 18, DEU: 18, ITA: 18, EGY: 30, POL: 14, ESP: 14, GRC: 12, DZA: 18, MAR: 12, SYR: 14, IRQ: 16, ISR: 14, IRL: 2 };
   for (const tag in S.countries) {
@@ -130,13 +111,13 @@ export function initMilitary(S, meta) {
 }
 export function addUnit(S, tag, type, prov) {
   const U = UNITS[type]; const id = S.nextId++;
-  const C = S.countries[tag]; const dm = LAND_DOCTRINES[C.doctrine || 'none'].mods;
-  let xp = U.xp || 75; if (type === 'infantry') xp += dm.infXp || 0; if (type === 'tank') xp += dm.tankXp || 0;
+  const C = S.countries[tag]; const dm = docMods(C, 'land');
+  let xp = (U.xp || 75) + (dm.groundXp || 0); if (type === 'infantry') xp += dm.infXp || 0; if (type === 'tank') xp += dm.tankXp || 0;
   S.units[id] = { id, tag, type, prov, str: 1, org: 1, xp, path: [], prog: 0, ent: 0, siege: 0, front: null };
   return S.units[id];
 }
 export function addFleet(S, tag, at) { const id = S.nextId++; S.fleets[id] = { id, tag, at, ships: {}, dmg: {}, path: [], prog: 0 }; return S.fleets[id]; }
-export function fleetPower(S, f) { const C = S.countries[f.tag]; const m = 1 + ((C.milMods || {}).navalAtk || 0); const nd = NAVAL_DOCTRINES[C.navalDoctrine || 'none'].m; let a = 0, hp = 0; for (const k in f.ships) { const dm = 1 + ((k === 'battleship' || k === 'carrier') ? nd.capital || 0 : (k === 'destroyer' || k === 'frigate') ? nd.light || 0 : k === 'submarine' ? nd.sub || 0 : 0); a += SHIPS[k].atk * f.ships[k] * m * dm; hp += SHIPS[k].hp * f.ships[k]; } return { atk: a, hp }; }
+export function fleetPower(S, f) { const C = S.countries[f.tag]; const m = 1 + ((C.milMods || {}).navalAtk || 0); const nd = docMods(C, 'naval'); let a = 0, hp = 0; for (const k in f.ships) { const dm = 1 + (nd.navalAtk || 0) + ((k === 'battleship' || k === 'carrier') ? nd.capital || 0 : (k === 'destroyer' || k === 'frigate') ? nd.light || 0 : k === 'submarine' ? nd.sub || 0 : 0) + (k === 'carrier' ? nd.carrier || 0 : 0); a += SHIPS[k].atk * f.ships[k] * m * dm; hp += SHIPS[k].hp * f.ships[k] * (1 + (nd.navalDef || 0)); } return { atk: a, hp }; }
 export function addAir(S, tag, type, base, count) {
   const ex = Object.values(S.air).find(a => a.tag === tag && a.type === type && a.base === base);
   if (ex) { ex.count += count; return ex; }
@@ -258,8 +239,8 @@ export function travelHours(S, u, from, to) {
   }
   const a = m.provinces[from - 1], b = m.provinces[to - 1];
   const dist = Math.hypot(a.x - b.x, a.y - b.y) * KM_PER_PX((a.y + b.y) / 2, m);
-  const C = S.countries[u.tag]; const dm = LAND_DOCTRINES[C.doctrine || 'none'].mods;
-  let spd = UNITS[u.type].speed * (u.type === 'tank' ? 1 + (dm.tankSpeed || 0) : 1);
+  const C = S.countries[u.tag]; const dm = docMods(C, 'land');
+  let spd = UNITS[u.type].speed * (1 + (dm.groundSpeed || 0));
   const P = S.provinces[to]; spd *= 0.75 + 0.05 * P.infra;
   const gen = u.front && S.fronts[u.front]?.general; if (gen) spd *= 1 + (generalMods(gen).speed || 0);
   spd *= 1 + ((C.milMods || {}).groundSpeed || 0);
@@ -304,9 +285,17 @@ function supplied(S) {
 }
 
 // ---------- combat ----------
+function biomeBonus(S, dm, prov) {
+  if (!dm.biome_arid && !dm.biome_winter && !dm.biome_mountain) return 0;
+  const p = S.meta.provinces[prov - 1]; const t = p.terrain;
+  if (dm.biome_arid && t === 'desert') return dm.biome_arid;
+  if (dm.biome_mountain && (t === 'mountains' || t === 'hills')) return dm.biome_mountain;
+  if (dm.biome_winter) { const mo = new Date(S.time).getUTCMonth(); if (p.y < S.meta.height * 0.33 || mo === 11 || mo <= 1) return dm.biome_winter; }
+  return 0;
+}
 function unitPower(S, u, role, prov) {
   const U = UNITS[u.type], C = S.countries[u.tag];
-  const dm = LAND_DOCTRINES[C.doctrine || 'none'].mods; const mm = C.milMods || {};
+  const dm = docMods(C, 'land'); const mm = C.milMods || {};
   const rd = C.readiness ?? 1;
   const xp = 1 + rank(u.xp).atk * 0.5;
   const ter = TERRAIN[S.meta.provinces[prov - 1].terrain];
@@ -316,11 +305,12 @@ function unitPower(S, u, role, prov) {
   if (u.type === 'infantry') atkMul *= 1 + (dm.infAtk || 0) + (mm.infAtk || 0);
   if (u.type === 'tank') atkMul *= 1 + (dm.tankAtk || 0) + (mm.tankAtk || 0);
   if (u.type === 'artillery') atkMul *= 1 + (dm.artAtk || 0) + (mm.artAtk || 0);
-  if (u.type === 'antiair') atkMul *= 1 + (mm.aaAtk || 0);
-  let defMul = rd * (1 + (dm.groundDef || 0) + (mm.groundDef || 0) + (gm.def || 0)) * (u.type === 'infantry' ? 1 + (dm.infDef || 0) + (mm.infDef || 0) : u.type === 'tank' ? 1 + (mm.tankDef || 0) : 1);
-  if (role === 'A') { atkMul *= ter.atk * (u.type === 'tank' ? ter.tank : 1) * (1 + (dm.terrainAtk || 0) * (ter.atk < 1 ? 1 : 0)); }
-  else { atkMul *= 1 + 0.25 * u.ent * ter.ent * (1 + (dm.entrench || 0) + (gm.entrench || 0)); defMul *= 1 + 0.15 * u.ent + 0.1 * (S.provinces[prov].fort || 0); }
-  if (isSeaId(u.prov) && !(u.landMs <= 0)) { atkMul *= SEA_MULT; defMul *= SEA_MULT; } // still at sea / landing
+  if (u.type === 'antiair') atkMul *= 1 + (mm.aaAtk || 0) + (dm.aaAtk || 0);
+  const bio = biomeBonus(S, dm, prov); atkMul *= 1 + bio;
+  let defMul = (1 + bio) * rd * (1 + (dm.groundDef || 0) + (mm.groundDef || 0) + (gm.def || 0)) * (u.type === 'infantry' ? 1 + (dm.infDef || 0) + (mm.infDef || 0) : u.type === 'tank' ? 1 + (mm.tankDef || 0) : 1);
+  if (role === 'A') { atkMul *= ter.atk * (u.type === 'tank' ? ter.tank : 1) * (1 + (dm.terrainAtk || 0) * (ter.atk < 1 ? 1 : 0)) * Math.max(0.3, 1 + (dm.atkVsEnt || 0) * (0.5 + Math.min(0.5, (S.provinces[prov].fort || 0) / 4))); }
+  else { atkMul *= (1 + (dm.defAtk || 0)) * (1 + 0.25 * u.ent * ter.ent * (1 + (dm.entrench || 0) + (gm.entrench || 0))); defMul *= 1 + 0.15 * u.ent + 0.1 * (S.provinces[prov].fort || 0); }
+  if (isSeaId(u.prov) && !(u.landMs <= 0)) { const sm = 1 - (1 - SEA_MULT) * (1 - (dm.landing || 0)); atkMul *= sm; defMul *= sm; } // still at sea / landing
   const s = Math.max(0.05, u.str);
   return { soft: U.soft * atkMul * s, hard: U.hard * atkMul * s, def: U.def * defMul * s, brk: U.brk * atkMul * s, armor: U.armor, pierce: U.pierce, hardness: U.hardness };
 }
@@ -349,11 +339,11 @@ export function battleStep(S, b, log) {
   const Df = D.slice(0, width + 2).map(u => ({ u, p: unitPower(S, u, 'D', prov) }));
   const sa = sideStats(Af), sd = sideStats(Df);
   const flank = 1 + 0.1 * (dirs - 1);
-  const cas = airSupport(S, A[0].tag, prov, defTag);
-  const casD = airSupport(S, defTag, prov, A[0].tag);
+  const cas = airSupport(S, A[0].tag, prov, defTag) * (1 + (docMods(S.countries[A[0].tag], 'land').cas || 0) + (docMods(S.countries[A[0].tag], 'air').cas || 0) + (docMods(S.countries[A[0].tag], 'land').airVsFort || 0) * Math.min(1, (P.fort || 0) / 3));
+  const casD = airSupport(S, defTag, prov, A[0].tag) * (1 + (docMods(S.countries[defTag], 'air').cas || 0));
   const mmA = S.countries[A[0].tag].milMods || {};
-  const river = (b.river ? Math.min(1, 0.75 + (mmA.river || 0)) : 1);
-  let bomb = 0; for (const z of (S.meta.provinces[prov - 1].sea || [])) for (const f of Object.values(S.fleets)) if (f.at === 60000 + z && f.tag === A[0].tag) for (const k in f.ships) bomb += (SHIPS[k].bombard || 0) * f.ships[k];
+  const river = (b.river ? Math.min(1, 0.75 + (mmA.river || 0) + 0.25 * (docMods(S.countries[A[0].tag], 'land').landing || 0)) : 1);
+  let bomb = 0; for (const z of (S.meta.provinces[prov - 1].sea || [])) for (const f of Object.values(S.fleets)) if (f.at === 60000 + z && f.tag === A[0].tag) for (const k in f.ships) bomb += (SHIPS[k].bombard || 0) * f.ships[k] * (1 + (docMods(S.countries[f.tag], 'naval').bombard || 0));
   sa.soft *= 1 + Math.min(0.3, bomb); sa.hard *= 1 + Math.min(0.3, bomb);
   sa.soft *= flank * river * (1 + cas); sa.hard *= flank * river * (1 + cas);
   sd.soft *= 1 + casD; sd.hard *= 1 + casD;
@@ -368,7 +358,7 @@ export function battleStep(S, b, log) {
       x.u.str = Math.max(0, x.u.str - loss);
       x.u.xp = Math.min(300, x.u.xp + 0.02);
       const gg = x.u.front && S.fronts[x.u.front]?.general; if (gg) { gg.xp += 0.05 * (1 + (generalMods(gg).xp || 0)); const need = 40 * Math.pow(2.2, gg.rank); if (gg.xp >= need && gg.rank < 4) { gg.xp -= need; gg.rank++; gg.atk = +(gg.atk * 1.15).toFixed(3); gg.def = +(gg.def * 1.15).toFixed(3); const keys = Object.keys(GEN_TRAITS).filter(k => !gg.traits.includes(k)); if (keys.length) gg.traits.push(keys[Math.floor(Math.random() * keys.length)]); if (x.u.tag === S.player) log && log(`General ${gg.name} promoted to ${RANKS[gg.rank]}`); } }
-      const C = S.countries[x.u.tag]; C.warExhaustion = Math.min(100, C.warExhaustion + loss * 1.6 * (1 + (LAND_DOCTRINES[C.doctrine || 'none'].mods.weGain || 0) + ((C.milMods || {}).weGain || 0) * 20));
+      const C = S.countries[x.u.tag]; C.warExhaustion = Math.min(100, C.warExhaustion + loss * 1.6 * (1 + (docMods(C, 'land').weLoss || 0) + ((C.milMods || {}).weGain || 0) * 20));
       C.lossesMen = (C.lossesMen || 0) + loss * U.men;
     }
   };
@@ -397,12 +387,12 @@ function rebuildAirCache(S) {
   const cache = {}; const aa = {};
   for (const a of Object.values(S.air)) {
     const A = AIR[a.type]; const t = cache[a.tag] = cache[a.tag] || {};
-    const ad = AIR_DOCTRINES[S.countries[a.tag]?.airDoctrine || 'none'].m; const mm = S.countries[a.tag]?.milMods || {};
+    const ad = docMods(S.countries[a.tag], 'air'); const mm = S.countries[a.tag]?.milMods || {};
     const airMul = (1 + (ad.airAtk || 0) + (mm.airAtk || 0) + (a.type === 'fighter' ? (ad.fighter || 0) + (mm.fighterAtk || 0) : 0));
     const gMul = (1 + (mm.airAtk || 0) + (a.type === 'attacker' ? (ad.attacker || 0) + (mm.attackerAtk || 0) : 0) + (a.type === 'bomber' ? (ad.bomber || 0) + (mm.bomberAtk || 0) : 0));
     // BFS range from base
     let front = [a.base]; const seen = new Set(front);
-    for (let r = 0; r <= A.range + Math.round(mm.airRange || 0); r++) {
+    for (let r = 0; r <= A.range + Math.round((mm.airRange || 0) + (ad.airRange || 0)); r++) {
       const nf = [];
       for (const id of front) { const c = t[id] = t[id] || { air: 0, ground: 0 }; c.air += a.count * A.air * airMul; c.ground += a.count * A.ground * gMul; for (const n of S.meta.provinces[id - 1].adj) if (!seen.has(n)) { seen.add(n); nf.push(n); } }
       front = nf;
@@ -434,7 +424,7 @@ export function hourly(S, log) {
       if (u.siege <= 0) { const winner = warLeaderFor(S, u.tag, P.owner); P.controller = winner; onControlChange(S, u.prov, log); }
       continue;
     }
-    if (!u.path.length) { u.ent = Math.min(1, u.ent + 1 / 120); u.org = Math.min(1, u.org + 0.004); continue; }
+    if (!u.path.length) { u.ent = Math.min(1, u.ent + (1 + (docMods(S.countries[u.tag], 'land').entrenchSpeed || 0)) / 120); u.org = Math.min(1, u.org + 0.004); continue; }
     const next = u.path[0];
     if (!canEnter(S, u.tag, next)) { u.path = []; continue; }
     const nc = isSeaId(next) ? null : S.provinces[next].controller;
@@ -471,7 +461,7 @@ function fleetsHourly(S, log) {
     if (f.path.length) {
       const next = f.path[0]; f.prog += 1;
       const [ax, ay] = nodeXY(S, f.at), [bx, by] = nodeXY(S, next);
-      const spd = Math.min(...Object.keys(f.ships).filter(k => f.ships[k] > 0).map(k => SHIPS[k].speed));
+      const spd = Math.min(...Object.keys(f.ships).filter(k => f.ships[k] > 0).map(k => SHIPS[k].speed)) * (1 + (docMods(S.countries[f.tag], 'naval').navalSpeed || 0));
       if (f.prog >= Math.max(3, Math.hypot(ax - bx, ay - by) * KM_PER_PX((ay + by) / 2, S.meta) / spd)) { f.at = next; f.path.shift(); f.prog = 0; }
     }
     (byZone[f.at] = byZone[f.at] || []).push(f);
@@ -550,7 +540,7 @@ export function daily(S, log) {
     if (ok) {
       if (!u.battle) u.org = Math.min(1, u.org + 0.05);
       if (u.str < 1 && C.manpower > 0 && C.treasury > 0) {
-        const add = Math.min(1 - u.str, 0.03); const men = add * U.men;
+        const add = Math.min(1 - u.str, 0.03 * Math.max(0.2, 1 + (docMods(C, 'land').reinforce || 0))); const men = add * U.men;
         if (C.manpower >= men) { C.manpower -= men; C.treasury -= add * U.cost * 0.4; u.str += add; }
       }
     } else { u.str = Math.max(0, u.str - 0.012); u.org = Math.max(0, u.org - 0.03); if (u.str <= 0.02) delete S.units[u.id]; }
@@ -639,11 +629,12 @@ function frontLogic(S, f, force) {
 }
 
 export function recruitCost(S, tag, type, air, count = 1) {
-  const C = S.countries[tag]; const dm = LAND_DOCTRINES[C.doctrine || 'none'].mods;
-  if (air) { const A = AIR[type]; return { money: A.cost * count * (1 + (AIR_DOCTRINES[C.airDoctrine || 'none'].m.airCost || 0)), manpower: (A.manpower || 0) * count, res: Object.fromEntries(Object.entries(A.res).map(([r, a]) => [r, a * count])), days: A.days }; }
+  const C = S.countries[tag]; const dm = docMods(C, 'land');
+  if (air) { const A = AIR[type]; return { money: A.cost * count * (1 + (docMods(C, 'air').airCost || 0)), manpower: (A.manpower || 0) * count, res: Object.fromEntries(Object.entries(A.res).map(([r, a]) => [r, a * count])), days: Math.max(5, Math.round(A.days * (1 + (docMods(C, 'air').airTime || 0)))) }; }
   const U = UNITS[type];
   let money = U.cost, mp = U.manpower, days = U.days;
-  if (type === 'infantry') { money *= 1 + (dm.infCost || 0); mp *= 1 + (dm.infManpower || 0); }
+  if (type === 'infantry') { money *= 1 + (dm.infCost || 0); mp *= Math.max(0.2, 1 + (dm.infManpower || 0)); }
+  if (type === 'tank') money *= 1 + (dm.tankCost || 0);
   days = Math.max(2, Math.round(days * (1 + (dm.recruitTime || 0))));
   return { money: money * count, manpower: mp * count, res: Object.fromEntries(Object.entries(U.res).map(([r, a]) => [r, a * count])), days };
 }
@@ -652,8 +643,8 @@ export function recruitShip(S, tag, type, prov, count = 1) {
   if (!P || P.controller !== tag) return 'Choose one of your coastal provinces';
   if (!(S.meta.provinces[prov - 1].sea || []).length) return 'Ships need a coastal province';
   if (Sh.shipyard && !P.shipyard) return 'Needs a Shipyard in this province';
-  const nd = NAVAL_DOCTRINES[C.navalDoctrine || 'none'].m;
-  const money = Sh.cost * count * (1 + ((type === 'battleship' || type === 'carrier') ? nd.capitalCost || 0 : (type === 'destroyer' || type === 'frigate') ? nd.lightCost || 0 : 0)), mp = Sh.manpower * count;
+  const nd = docMods(C, 'naval');
+  const money = Sh.cost * count * (1 + ((type === 'battleship' || type === 'carrier') ? nd.capitalCost || 0 : (type === 'destroyer' || type === 'frigate') ? nd.lightCost || 0 : type === 'submarine' ? nd.subCost || 0 : 0)), mp = Sh.manpower * count;
   if (C.treasury < money) return 'Not enough money'; if (C.manpower < mp) return 'Not enough manpower';
   for (const r in Sh.res) if ((C.stock[r] || 0) < Sh.res[r] * count) return `Needs ${Sh.res[r] * count} ${r}`;
   C.treasury -= money; C.manpower -= mp; for (const r in Sh.res) C.stock[r] -= Sh.res[r] * count;
@@ -673,11 +664,12 @@ export function recruit(S, tag, type, prov, air, count = 1) {
   return null;
 }
 export function upkeep(S, tag) {
-  const C = S.countries[tag]; const dm = LAND_DOCTRINES[C.doctrine || 'none'].mods;
+  const C = S.countries[tag]; const dm = docMods(C, 'land');
   let money = 0, oil = 0;
   for (const u of Object.values(S.units)) if (u.tag === tag) { const U = UNITS[u.type]; let m = U.upkeep; if (u.type === 'infantry') m *= 1 + (dm.infUpkeep || 0); if (u.type === 'tank') m *= 1 + (dm.tankUpkeep || 0); money += m; oil += U.oil; }
-  for (const a of Object.values(S.air)) if (a.tag === tag) { money += AIR[a.type].upkeep * a.count; oil += AIR[a.type].oil * a.count; }
-  for (const f of Object.values(S.fleets || {})) if (f.tag === tag) for (const k in f.ships) { money += SHIPS[k].upkeep * f.ships[k]; oil += SHIPS[k].oil * f.ships[k]; }
+  const adu = docMods(C, 'air'), ndu = docMods(C, 'naval');
+  for (const a of Object.values(S.air)) if (a.tag === tag) { money += AIR[a.type].upkeep * a.count * (1 + (adu.airUpkeep || 0)); oil += AIR[a.type].oil * a.count; }
+  for (const f of Object.values(S.fleets || {})) if (f.tag === tag) for (const k in f.ships) { money += SHIPS[k].upkeep * f.ships[k] * (1 + (ndu.navalUpkeep || 0)); oil += SHIPS[k].oil * f.ships[k]; }
   return { money, oil };
 }
 

@@ -1,5 +1,7 @@
 // Step to Victory - military & diplomacy UI, unit counters on the map
 import * as MIL from './military.js';
+import { DOCTRINES, canDoctrine, adoptDoctrine, resetDoctrines, docCost, docState } from './doctrines.js';
+import { modText } from './ui-pol.js';
 import { power, PERSONALITIES } from './ai.js';
 import { ownedProvinces, countryPop } from './sim.js';
 
@@ -83,11 +85,7 @@ function militaryHTML(G) {
   h += `<h4>Forces</h4>` + Object.entries(count).map(([k, n]) => `<div class="er"><span>${MIL.UNITS[k].icon} ${MIL.UNITS[k].name}</span><b>${n} divisions</b></div>`).join('') +
     airs.map(a => `<div class="er"><span>✈ ${MIL.AIR[a.type].name}s at ${G.esc(G.prov[a.base].name)}</span><b>${a.count}</b></div>`).join('') +
     `<div class="er"><span>Military Power</span><b>${Math.floor(C.mp)}</b></div><div class="er"><span>War Exhaustion</span><b>${C.warExhaustion.toFixed(1)}%</b></div><div class="er"><span>Losses</span><b>${G.fmt(C.lossesMen || 0)} men</b></div>`;
-  // doctrine
-  h += `<h4>Land Doctrine</h4><div class="lv">` + Object.entries(MIL.LAND_DOCTRINES).filter(([k]) => k !== 'none').map(([k, d]) => `<button data-doc="${k}" class="${C.doctrine === k ? 'on' : ''}" title="${G.esc(d.desc)}">${d.name}</button>`).join('') +
-    `</div><div class="ld">${C.doctrine && C.doctrine !== 'none' ? G.esc(MIL.LAND_DOCTRINES[C.doctrine].desc) : 'First doctrine is free; switching later costs 500 Military Power.'}</div>`;
-  h += `<h4>Aerial Doctrine</h4><div class="lv">` + Object.entries(MIL.AIR_DOCTRINES).filter(([k]) => k !== 'none').map(([k, d]) => `<button data-adoc="${k}" class="${C.airDoctrine === k ? 'on' : ''}" title="${G.esc(d.desc)}">${d.name.replace('Special Training: ', '')}</button>`).join('') + `</div><div class="ld">${C.airDoctrine && C.airDoctrine !== 'none' ? G.esc(MIL.AIR_DOCTRINES[C.airDoctrine].desc) : 'First doctrine is free; switching costs 500 Military Power.'}</div>`;
-  h += `<h4>Naval Doctrine</h4><div class="lv">` + Object.entries(MIL.NAVAL_DOCTRINES).filter(([k]) => k !== 'none').map(([k, d]) => `<button data-ndoc="${k}" class="${C.navalDoctrine === k ? 'on' : ''}" title="${G.esc(d.desc)}">${d.name}</button>`).join('') + `</div><div class="ld">${C.navalDoctrine && C.navalDoctrine !== 'none' ? G.esc(MIL.NAVAL_DOCTRINES[C.navalDoctrine].desc) : 'First doctrine is free; switching costs 500 Military Power.'}</div>`;
+  h += doctrinesHTML(G, C);
   return h;
 }
 function bindMilitary(G) {
@@ -104,13 +102,9 @@ function bindMilitary(G) {
   document.querySelectorAll('#mwin [data-obj]').forEach(b => b.onclick = () => { pickObjective = +b.dataset.obj; flash(b, 'Right-click a province'); });
   document.querySelectorAll('#mwin [data-selfront]').forEach(b => b.onclick = () => { sel.clear(); for (const id of S.fronts[b.dataset.selfront].units) sel.add(id); G.labelsDirty = true; refreshMil(G); });
   document.querySelectorAll('#mwin [data-delfront]').forEach(b => b.onclick = () => { const f = S.fronts[b.dataset.delfront]; for (const id of f.units) if (S.units[id]) S.units[id].front = null; delete S.fronts[f.id]; refreshMil(G); });
-  for (const [attr, field] of [['adoc', 'airDoctrine'], ['ndoc', 'navalDoctrine']]) document.querySelectorAll(`#mwin [data-${attr}]`).forEach(b => b.onclick = () => {
-    const k = b.dataset[attr]; if (C[field] === k) return; const cost = C[field] && C[field] !== 'none' ? 500 : 0; if (C.mp < cost) return flash(b, 'Needs 500 MP'); C.mp -= cost; C[field] = k; refreshMil(G); G.updateTop(); });
-  document.querySelectorAll('#mwin [data-doc]').forEach(b => b.onclick = () => {
-    const k = b.dataset.doc; if (C.doctrine === k) return;
-    const cost = C.doctrine && C.doctrine !== 'none' ? 500 : 0; if (C.mp < cost) return flash(b, 'Needs 500 MP');
-    C.mp -= cost; C.doctrine = k; refreshMil(G); G.updateTop();
-  });
+  document.querySelectorAll('#mwin [data-dtab]').forEach(b => b.onclick = () => { G.docTab = b.dataset.dtab; refreshMil(G); });
+  document.querySelectorAll('#mwin [data-dadopt]').forEach(b => b.onclick = () => { const [br, k] = b.dataset.dadopt.split(':'); const e = adoptDoctrine(C, br, k); if (e) flash(b, e); else { refreshMil(G); G.updateTop(); } });
+  document.querySelectorAll('#mwin [data-dreset]').forEach(b => b.onclick = () => { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Click again to confirm (no MP refund)'; return; } const e = resetDoctrines(C, b.dataset.dreset); if (e) flash(b, e); refreshMil(G); });
 }
 
 function diplomacyHTML(G) {
@@ -303,4 +297,24 @@ export function peaceClick(G, id) {
   const P = G.S.provinces[id]; if (!P || P.owner !== D.picking) return true;
   const set = D.terms[D.picking].provs; if (set.has(id)) set.delete(id); else set.add(id);
   previewPeace(G); refreshMil(G); return true;
+}
+
+// ---------- doctrine trees ----------
+function doctrinesHTML(G, C) {
+  const br = G.docTab || 'land'; const D = DOCTRINES[br]; const st = docState(C); const have = st[br];
+  let h = `<h4>Doctrines</h4><div class="tabs">${Object.entries(DOCTRINES).map(([k, d]) => `<button data-dtab="${k}" class="${k === br ? 'on' : ''}">${d.name}</button>`).join('')}</div>`;
+  h += `<div class="note">Pick one ${D.name.toLowerCase()} tree. The first doctrine is free (500 MP after a reset), the next ones cost 250 MP${br !== 'land' ? ' and the final one 500 MP' : ''}. Military Power: <b>${Math.floor(C.mp)}</b></div>`;
+  const active = have.find(k => D.nodes[k]?.root);
+  for (const [tk, tname] of Object.entries(D.trees)) {
+    if (active && D.nodes[active].tree !== tk) { h += `<div class="doctree off"><b>${tname}</b> <small>— locked (another tree is active)</small></div>`; continue; }
+    h += `<div class="doctree"><b>${tname}</b>${active ? ' <small class="pos">active</small>' : ''}`;
+    for (const [k, n] of Object.entries(D.nodes)) {
+      if (n.tree !== tk) continue;
+      const own = have.includes(k); const why = own ? null : canDoctrine(C, br, k); const depth = n.root ? 0 : n.req.length && D.nodes[n.req[0]].root ? 1 : 2;
+      h += `<div class="docn ${own ? 'own' : why ? 'lock' : 'avail'}" style="margin-left:${depth * 14}px"><div><b>${n.name}</b>${n.excl ? ' <small>(choose one)</small>' : ''} <small>${own ? '✔ adopted' : docCost(C, br, k) + ' MP'}</small><div class="ld">${n.desc ? G.esc(n.desc) + ' · ' : ''}${modText(n.mods)}</div></div>${own ? '' : `<button class="bb" data-dadopt="${br}:${k}" ${why ? `disabled title="${G.esc(why)}"` : ''}>Adopt</button>`}</div>`;
+    }
+    h += `</div>`;
+  }
+  if (have.length) h += `<div class="lv"><button data-dreset="${br}">Reset ${D.name} doctrines</button></div>`;
+  return h;
 }

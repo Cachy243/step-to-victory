@@ -5,6 +5,7 @@ import { aiPolitics } from './politics.js';
 import { aiForm } from './formables.js';
 import { acceptInvestment, canInvest } from './investments.js';
 import { rollEvent, applyEvent, EVENTS } from './events.js';
+import { aiDoctrines } from './doctrines.js';
 import { canForcePeace, forcePeace, proposeAlliance, hireGeneral, SHIPS, recruitShip, orderFleet, isSeaId, findPath, UNITS, AIR, atWar, allies, startJustify, declareWar, endWar, createFront, borderProvinces, recruit, recruitCost } from './military.js';
 
 export const PERSONALITIES = {
@@ -66,6 +67,7 @@ export function aiDaily(S, day, log) {
     aiEconomy(S, S.meta, tag);
     aiResearch(C, C.ai.personality); aiPolitics(S, tag, Math.random, C.ai.personality);
     aiMilitary(S, tag);
+    if ((day + C.ai.next) % 15 === 0) aiDoctrines(C, C.ai.personality);
     aiWar(S, tag, log);
     if ((day + C.ai.next) % 30 === 0) aiDiplomacy(S, tag);
     if ((C.investments || []).length && (C.last?.balance || 0) > 0) { const o = C.investments.filter(o => !o.shady || C.ai.personality === 'opportunist').find(o => !canInvest(S, tag, o) && C.treasury - o.money > 40e6); if (o) acceptInvestment(S, tag, o.id); }
@@ -109,8 +111,6 @@ function aiMilitary(S, tag) {
     const threatProv = ownedProvinces(S, tag).find(p => p.fort < 3 && S.meta.provinces[p.id - 1].adj.some(a => S.provinces[a].owner !== tag));
     if (threatProv) startBuild(S, tag, threatProv, 'fort');
   }
-  if (!C.navalDoctrine) C.navalDoctrine = P.navy ? 'grand' : 'light';
-  if (!C.airDoctrine) C.airDoctrine = ['supremacy', 'cas', 'mass'][Math.floor(Math.random() * 3)];
   // navy: coastal countries keep a small fleet
   const coastal = ownedProvinces(S, tag).filter(p => p.controller === tag && (S.meta.provinces[p.id - 1].sea || []).length);
   const fleetSize = Object.values(S.fleets).filter(f => f.tag === tag).reduce((s, f) => s + Object.values(f.ships).reduce((a, b) => a + b, 0), 0);
@@ -155,7 +155,6 @@ function aiMilitary(S, tag) {
       f.aggr = 0.8 + A.aggression * 0.04;
       f.objective = S.capitals[e];
       if (!f.general && C.mp >= 300 && f.units.length >= 4) hireGeneral(S, tag, f.id);
-      if (!C.doctrine || C.doctrine === 'none') C.doctrine = { conqueror: 'manoeuvre', defensive: 'static', revanchist: 'massed', industrial: 'special', opportunist: 'manoeuvre', diplomat: 'static', pacifist: 'static', naval: 'special' }[A.personality] || 'static';
     }
   }
 }

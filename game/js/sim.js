@@ -2,6 +2,7 @@
 import { techMods, researchTick } from './techs.js';
 import { politicsMods, politicsTick, newYear, projectDaily } from './politics.js';
 import { formableMods } from './formables.js';
+import { docMods, NATIONAL_DOC_MODS } from './doctrines.js';
 import { genInvestments, localMod } from './investments.js';
 import { timedMods } from './events.js';
 import { RAW, MADE, ALL_RES, PRICE, BUY_MULT, IM, IM_RATE, FACTORIES, FACTORY_ORDER, BUILD, ECON_LAWS, DEPOSITS, START_TIER, IDEOLOGY, DEFAULT_IDEOLOGY } from './data.js';
@@ -78,6 +79,7 @@ export function countryMods(S, tag, stockAfter) {
   const pm = politicsMods(C); for (const x in pm) m[x] = (m[x] || 0) + pm[x];
   const fm = formableMods(C); for (const x in fm) m[x] = (m[x] || 0) + fm[x];
   const em = timedMods(S, C); for (const x in em) m[x] = (m[x] || 0) + em[x];
+  const dl = docMods(C, 'land'); for (const x of NATIONAL_DOC_MODS) if (dl[x]) m[x] = (m[x] || 0) + dl[x];
   return m;
 }
 
@@ -204,7 +206,7 @@ export function buildCost(S, tag, prov, kind) {
   if (kind === 'institute') return BUILD.institute.cost;
   if (kind === 'airport') return BUILD.airport.cost;
   if (kind === 'shipyard') return BUILD.shipyard.cost;
-  if (kind === 'fort') return Math.round(BUILD.fort.cost * (1 + prov.fort * 0.5) * (1 + (C.fortCostMod || 0)));
+  if (kind === 'fort') return Math.round(BUILD.fort.cost * (1 + prov.fort * 0.5) * (1 + (C.fortCostMod || 0) + (docMods(C, 'land').fortCost || 0)));
   if (kind === 'infrastructure') return Math.round((4e6 + prov.pop * 1.5) * prov.infra * 0.6 * (1 + (mods.infraCost || 0)));
   if (kind === 'develop') return Math.round(7.5 * Math.max(prov.pop, 2e5) * prov.tier * 0.9 * (1 + (mods.devCost || 0)));
   return 0;
@@ -219,7 +221,7 @@ export function canBuild(S, tag, prov, kind, sub) {
   if (kind === 'infrastructure') { if (prov.infra >= 10 || queued.some(q => q.kind === 'infrastructure')) return prov.infra >= 10 ? 'Max level' : 'Already building'; }
   if (kind === 'develop') { if (prov.tier >= 8 + Math.round(countryMods(S, tag).devCap || 0) || queued.some(q => q.kind === 'develop')) return prov.tier >= 8 ? 'Max tier' : 'Already developing'; }
   if (kind === 'shipyard') { if (prov.shipyard || queued.some(q => q.kind === 'shipyard')) return 'Already has a shipyard'; if (!(S.meta?.provinces[prov.id - 1].sea || []).length) return 'Needs a coastal province'; if ((C.stock.Steel || 0) < 5) return 'Needs 5 Steel'; }
-  if (kind === 'airport') { if (prov.airport || queued.some(q => q.kind === 'airport')) return 'Already has an airport'; if (prov.pop < (C.airDoctrine === 'mass' ? 250000 : 500000)) return C.airDoctrine === 'mass' ? 'Needs 250K population' : 'Needs 500K population'; }
+  if (kind === 'airport') { if (prov.airport || queued.some(q => q.kind === 'airport')) return 'Already has an airport'; { const mp = docMods(C, 'air').airportPop; if (prov.pop < (mp ? 250000 : 500000)) return mp ? 'Needs 250K population' : 'Needs 500K population'; } }
   if (kind === 'fort') { if (prov.fort >= 5 || queued.some(q => q.kind === 'fort')) return prov.fort >= 5 ? 'Max level' : 'Already building'; if ((C.stock.Steel || 0) < 2) return 'Needs 2 Steel'; }
   if (kind === 'institute') { if (prov.institute || queued.some(q => q.kind === 'institute')) return 'Already has one'; if (prov.pop < 500000) return 'Needs 500K population'; }
   const cost = buildCost(S, tag, prov, kind);
