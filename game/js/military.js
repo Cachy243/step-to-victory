@@ -197,7 +197,7 @@ export function declareWar(S, tag, target, log) {
   log && log(`${tag} declared war on ${target}${w.def.length > 1 ? ' (' + (w.def.length - 1) + ' allies joined)' : ''}`);
   return null;
 }
-export function endWar(S, w, winner, meta, log) {
+export function endWar(S, w, winner, meta, log, silent) {
   // transfer occupied provinces: winner side keeps what it controls of the loser side
   const loserSide = winner === 'att' ? w.def : w.att; const winSide = winner === 'att' ? w.att : w.def;
   const subjugate = winner === 'att' && w.goal === 'Subjugate';
@@ -229,7 +229,7 @@ export function endWar(S, w, winner, meta, log) {
   // units standing in foreign territory go home
   for (const u of Object.values(S.units)) { const c = isSeaId(u.prov) ? null : S.provinces[u.prov].controller; if (c !== u.tag && !friendly(S, u.tag, c)) { const home = nearestOwn(S, u.tag, u.prov); if (home) { u.prov = home; u.path = []; u.battle = null; } else delete S.units[u.id]; } }
   for (const k in S.battles) delete S.battles[k];
-  log && log(winner ? `Peace: ${winSide.join(', ')} won the war against ${loserSide.join(', ')}` : `White peace between ${w.att[0]} and ${w.def[0]}`);
+  if (!silent) log && log(winner ? `Peace: ${winSide.join(', ')} won the war against ${loserSide.join(', ')}` : `White peace between ${w.att[0]} and ${w.def[0]}`);
 }
 function nearestOwn(S, tag, from) { const seen = new Set([from]); let q = [from]; let it = 0; while (q.length && it++ < 400) { const n = []; for (const id of q) { if (!isSeaId(id) && S.provinces[id].controller === tag) return id; for (const a of neighbors(S, id)) if (!seen.has(a)) { seen.add(a); n.push(a); } } q = n; } return null; }
 function seaDanger(S, tag, zone) {
@@ -559,18 +559,7 @@ export function daily(S, log) {
   // fronts (AI and player armies)
   indexUnits(S);
   for (const f of Object.values(S.fronts)) frontLogic(S, f);
-  // capitulation check
-  for (const w of [...S.wars]) {
-    for (const side of ['att', 'def']) {
-      const list = w[side];
-      let total = 0, lost = 0; let capLost = false;
-      for (const t of list) { for (const id in S.provinces) { const P = S.provinces[id]; if (P.owner !== t) continue; total += P.pop + 50000; if (P.controller !== t && !list.includes(P.controller)) { lost += P.pop + 50000; if (S.capitals[t] == id) capLost = true; } } }
-      const leader = list[0];
-      if (total && (lost / total > 0.8 || (capLost && lost / total > 0.55) || !Object.values(S.units).some(u => list.includes(u.tag)) && lost / total > 0.3)) {
-        endWar(S, w, side === 'att' ? 'def' : 'att', meta, log); break;
-      }
-    }
-  }
+  // wars end only by Force Peace (enemy reduced to 10% of its territory) or white peace
   // war exhaustion & readiness
   for (const tag in S.countries) { const C = S.countries[tag]; if (!C.atWar) C.warExhaustion = Math.max(0, C.warExhaustion - 0.05); }
 }
@@ -709,4 +698,46 @@ function separatism(S, log) {
     S.ownerDirty = true;
     log && log(`✊ ${origin} declared independence from ${owner} (${free.length} provinces)`, owner === S.player ? origin : origin);
   }
+}
+
+// ---------- Force Peace ----------
+// share of its own provinces a country still controls (allies holding them count as its own)
+export function territoryShare(S, tag) {
+  let own = 0, held = 0;
+  for (const id in S.provinces) { const P = S.provinces[id]; if (P.owner !== tag) continue; own++; if (P.controller === tag || friendly(S, tag, P.controller)) held++; }
+  return own ? held / own : 0;
+}
+export function canForcePeace(S, w, side) {
+  const other = side === 'att' ? w.def : w.att;
+  const alive = other.filter(t => S.countries[t]?.alive);
+  if (!alive.length) return true;
+  return alive.every(t => territoryShare(S, t) <= 0.10 + 1e-9);
+}
+// terms: { [loserTag]: { mode: 'all' | 'select' | 'puppet', provs: [ids] } }, reparations: bool
+export function forcePeace(S, w, side, terms, reparations, log) {
+  const winSide = side === 'att' ? w.att : w.def, loseSide = side === 'att' ? w.def : w.att;
+  const lead = winSide[0];
+  const gainer = (P) => winSide.includes(P.controller) ? P.controller : lead;
+  for (const t of loseSide) {
+    const L = S.countries[t]; if (!L) continue;
+    const tm = terms?.[t] || { mode: 'all' };
+    // 75% of treasury and stockpiles
+    const W = S.countries[lead];
+    if (L.treasury > 0) { const take = L.treasury * 0.75; L.treasury -= take; W.treasury += take; }
+    for (const r in L.stock) { const a = Math.max(0, L.stock[r]) * 0.75; if (a > 0) { L.stock[r] -= a; W.stock[r] = (W.stock[r] || 0) + a; } }
+    if (reparations) { S.reparations = S.reparations || []; S.reparations.push({ from: t, to: lead, until: S.time + 365 * 864e5, rate: 0.25 }); }
+    if (tm.mode === 'puppet') { L.overlord = lead; log && log(`${t} became a puppet of ${lead}`); continue; }
+    const pick = tm.mode === 'select' ? new Set(tm.provs || []) : null;
+    for (const id in S.provinces) { const P = S.provinces[id]; if (P.owner !== t) continue; if (!pick || pick.has(+id)) { P.owner = gainer(P); P.controller = P.owner; P.conq = S.day; } else P.controller = t; }
+  }
+  if (w.goal === 'Liberation') endWarLiberation(S, loseSide, log);
+  log && log(`Peace: ${winSide.join(', ')} forced peace on ${loseSide.join(', ')}`);
+  endWar(S, w, null, S.meta, log, true);
+  S.ownerDirty = true;
+}
+function endWarLiberation(S, loseSide, log) {
+  const freed = new Set();
+  for (const id in S.provinces) { const p = S.provinces[id]; if (loseSide.includes(p.owner) && p.origin && p.origin !== p.owner && S.countries[p.origin] && !S.countries[p.origin].alive) { p.owner = p.origin; p.controller = p.origin; freed.add(p.origin); } }
+  for (const t of freed) { const C = S.countries[t]; C.alive = true; C.atWar = false; C.warExhaustion = 0; if (C.treasury < 20e6) C.treasury = 20e6; const cap = S.capitals[t]; if (S.provinces[cap]?.owner === t) addUnit(S, t, 'infantry', cap); }
+  if (freed.size) log && log(`Liberated: ${[...freed].join(', ')}`);
 }

@@ -9,7 +9,7 @@ import { initPolitics } from './politics.js';
 import { initPolUI, refreshPol } from './ui-pol.js';
 import { eventText, applyEvent } from './events.js';
 import { MISSIONS, initMissions, checkMissions, rewardText } from './missions.js';
-import { initMilUI, refreshMil, drawUnits, milLeftClick, milRightClick, boxSelect, openDiplomacy, counterAt } from './ui-mil.js';
+import { peaceClick, initMilUI, refreshMil, drawUnits, milLeftClick, milRightClick, boxSelect, openDiplomacy, counterAt } from './ui-mil.js';
 
 const $ = (s) => document.querySelector(s);
 const VERSION = (window.STV_VERSION || 'dev');
@@ -181,6 +181,7 @@ function clickProvince(mx, my) {
   const id = G.r.pick(mx, my);
   if (!id || id === G.meta.waste || id >= 60000) { selectProvince(0); return; }
   if (!G.player) { pickNation(G.owner[id]); return; }
+  if (peaceClick(G, id)) return;
   selectProvince(id);
 }
 
@@ -306,9 +307,10 @@ function showEvent() {
 function refreshOwners() {
   if (!G.S) return; let changed = false;
   for (const id in G.S.provinces) { const o = G.S.provinces[id].owner; if (G.owner[id] !== o) { G.owner[id] = o; changed = true; } }
+  if (G.peaceDraft && G.previewPeace) return G.previewPeace(G);
   applyMode(); updateTop(); refreshMil(G);
 }
-G.refreshOwners = refreshOwners;
+G.refreshOwners = refreshOwners; G.applyMode = () => applyMode();
 function checkPlayerAlive() {
   if (!G.S || G.gameOver) return; const C = G.S.countries[G.player];
   const total = Object.values(G.S.provinces).length, mine = Object.values(G.S.provinces).filter(p => p.owner === G.player).length;

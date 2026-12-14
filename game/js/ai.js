@@ -5,7 +5,7 @@ import { aiPolitics } from './politics.js';
 import { aiForm } from './formables.js';
 import { acceptInvestment, canInvest } from './investments.js';
 import { rollEvent, applyEvent, EVENTS } from './events.js';
-import { proposeAlliance, hireGeneral, SHIPS, recruitShip, orderFleet, isSeaId, findPath, UNITS, AIR, atWar, allies, startJustify, declareWar, endWar, createFront, borderProvinces, recruit, recruitCost } from './military.js';
+import { canForcePeace, forcePeace, proposeAlliance, hireGeneral, SHIPS, recruitShip, orderFleet, isSeaId, findPath, UNITS, AIR, atWar, allies, startJustify, declareWar, endWar, createFront, borderProvinces, recruit, recruitCost } from './military.js';
 
 export const PERSONALITIES = {
   conqueror: { name: 'Conqueror', aggression: 9, patience: 3, loyalty: 5, risk: 7, ambition: 9, army: 1.5 },
@@ -168,6 +168,16 @@ function aiWar(S, tag, log) {
     const mine = w.att.includes(tag) ? 'att' : w.def.includes(tag) ? 'def' : null; if (!mine) continue;
     if (w[mine][0] !== tag) continue; // only war leaders sign peace
     const other = mine === 'att' ? 'def' : 'att';
+    if (canForcePeace(S, w, mine)) {
+      const greedy = ['conqueror', 'revanchist', 'opportunist'].includes(A.personality) || Math.random() < 0.4;
+      const terms = {};
+      for (const t of w[other]) {
+        if (w.goal === 'Subjugate' && t === w[other][0] && t !== S.player) terms[t] = { mode: 'puppet' };
+        else if (greedy || t === S.player) terms[t] = { mode: 'all' };
+        else terms[t] = { mode: 'select', provs: Object.values(S.provinces).filter(p => p.owner === t && w[mine].includes(p.controller)).map(p => p.id) };
+      }
+      forcePeace(S, w, mine, terms, greedy, log); break;
+    }
     const ourP = w[mine].reduce((s, t) => s + power(S, t), 0), theirP = w[other].reduce((s, t) => s + power(S, t), 0);
     const tired = C.warExhaustion > 30 + A.patience * 3 || (ourP < theirP * 0.4 && C.warExhaustion > 10) || C.treasury < -60e6;
     const days = (S.time - w.start) / 864e5;

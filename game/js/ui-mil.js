@@ -34,7 +34,7 @@ export function refreshMil(G) {
   const ae = document.activeElement; if (ae && ae.closest && ae.closest('#mwin') && (ae.tagName === 'SELECT' || ae.tagName === 'INPUT')) return;
   const body = $('#mwin-body'); const sc = body.scrollTop;
   if (open === 'military') { $('#mwin-title').textContent = 'Military'; body.innerHTML = militaryHTML(G); bindMilitary(G); }
-  if (open === 'diplomacy') { $('#mwin-title').textContent = 'Diplomacy'; body.innerHTML = diplomacyHTML(G); bindDiplomacy(G); }
+  if (open === 'diplomacy') { $('#mwin-title').textContent = G.peaceDraft ? 'Force Peace' : 'Diplomacy'; if (G.peaceDraft && !G.S.wars.some(w => w.id === G.peaceDraft.war)) endPeaceDraft(G); if (G.peaceDraft) { body.innerHTML = peaceHTML(G); bindPeace(G); } else { body.innerHTML = diplomacyHTML(G); bindDiplomacy(G); } }
   body.scrollTop = sc;
 }
 const money = (G, n) => (n < 0 ? '-$' : '$') + G.fmt(Math.abs(n));
@@ -118,7 +118,7 @@ function diplomacyHTML(G) {
   let h = '';
   if (S.peaceOffers.length) h += `<h4>Peace offers</h4>` + S.peaceOffers.map((o, i) => `<div class="front"><b>${G.esc(cname(G, o.from))}</b> offers a white peace <div class="lv"><button data-pacc="${i}">Accept</button><button data-prej="${i}">Decline</button></div></div>`).join('');
   const wars = S.wars.filter(w => w.att.includes(tag) || w.def.includes(tag));
-  h += `<h4>Your wars (${wars.length})</h4>` + (wars.length ? wars.map(w => { const side = w.att.includes(tag) ? 'att' : 'def'; const other = side === 'att' ? 'def' : 'att'; return `<div class="front"><b>${w[side].map(t => G.esc(cname(G, t))).join(', ')}</b> vs <b>${w[other].map(t => G.esc(cname(G, t))).join(', ')}</b><div class="lv"><button data-peace="${w.id}">Offer white peace</button></div></div>`; }).join('') : '<div class="note">You are at peace.</div>');
+  h += `<h4>Your wars (${wars.length})</h4>` + (wars.length ? wars.map(w => { const side = w.att.includes(tag) ? 'att' : 'def'; const other = side === 'att' ? 'def' : 'att'; return `<div class="front"><b>${w[side].map(t => G.esc(cname(G, t))).join(', ')}</b> vs <b>${w[other].map(t => G.esc(cname(G, t))).join(', ')}</b><div class="ld">Enemy territory held: ${w[other].filter(t => S.countries[t]?.alive).map(t => `${G.esc(cname(G, t))} ${Math.round(MIL.territoryShare(S, t) * 100)}%`).join(' · ')} — Force Peace at 10% or less for every enemy</div><div class="lv"><button data-peace="${w.id}">Offer white peace</button>${MIL.canForcePeace(S, w, side) ? `<button class="primary" data-force="${w.id}">Force Peace</button>` : ''}</div></div>`; }).join('') : '<div class="note">You are at peace.</div>');
   const just = S.justify.filter(j => j.tag === tag);
   if (just.length) h += `<h4>War goals</h4>` + just.map(j => `<div class="er"><span>${j.kind} vs ${G.esc(cname(G, j.target))}</span><b>${j.done ? '<button class="bb" data-declare="' + j.target + '">Declare war</button>' : j.days + ' days'}</b></div>`).join('');
   const t = G.diploTarget;
@@ -148,6 +148,8 @@ function bindDiplomacy(G) {
   const S = G.S, tag = G.player;
   document.querySelectorAll('#mwin [data-just]').forEach(b => b.onclick = () => { const e = MIL.startJustify(S, tag, G.diploTarget, b.dataset.just); if (e) flash(b, e); else { G.log(`Justifying a war goal against ${cname(G, G.diploTarget)}`); refreshMil(G); G.updateTop(); } });
   document.querySelectorAll('#mwin [data-declare]').forEach(b => b.onclick = () => { const e = MIL.declareWar(S, tag, b.dataset.declare, G.log); if (e) flash(b, e); refreshMil(G); G.refreshOwners(); });
+  document.querySelectorAll('#mwin [data-force]').forEach(b => b.onclick = () => { const w = S.wars.find(x => x.id === +b.dataset.force); if (!w) return; const side = w.att.includes(tag) ? 'att' : 'def'; const other = side === 'att' ? 'def' : 'att';
+    G.peaceDraft = { war: w.id, side, rep: true, picking: null, terms: Object.fromEntries(w[other].map(t => [t, { mode: 'all', provs: new Set() }])) }; refreshMil(G); });
   document.querySelectorAll('#mwin [data-peace]').forEach(b => b.onclick = () => {
     const w = S.wars.find(x => x.id === +b.dataset.peace); if (!w) return;
     const side = w.att.includes(tag) ? 'att' : 'def'; const other = side === 'att' ? 'def' : 'att'; const L = S.countries[w[other][0]];
@@ -254,4 +256,51 @@ export function drawUnits(G, c, toScreen) {
     });
   }
   if (S.navalBattles) for (const z in S.navalBattles) { if (S.time - S.navalBattles[z] > 3 * 3600e3) { delete S.navalBattles[z]; continue; } const [qx, qy] = MIL.nodeXY(S, +z); const [px, py] = toScreen(qx, qy); c.font = '16px sans-serif'; c.fillStyle = '#9fd0ff'; c.strokeStyle = '#000'; c.lineWidth = 3; c.strokeText('💥', px, py - 22); c.fillText('💥', px, py - 22); }
+}
+
+// ---------- Force Peace terms ----------
+function peaceHTML(G) {
+  const S = G.S, D = G.peaceDraft; const w = S.wars.find(x => x.id === D.war);
+  let h = `<div class="note">You take 75% of each enemy's treasury and stockpiled resources. Choose the territory you keep for every defeated nation.</div>`;
+  for (const [t, T] of Object.entries(D.terms)) {
+    if (!S.countries[t]?.alive) continue;
+    const owned = Object.values(S.provinces).filter(p => p.owner === t).length;
+    h += `<div class="front"><b>${G.esc(cname(G, t))}</b> <small>${owned} provinces</small><div class="lv">` +
+      `<button data-pmode="${t}:all" class="${T.mode === 'all' ? 'on' : ''}">Annex everything</button>` +
+      `<button data-pmode="${t}:select" class="${T.mode === 'select' ? 'on' : ''}">Select provinces</button>` +
+      (w.goal === 'Subjugate' && t === w[D.side === 'att' ? 'def' : 'att'][0] ? `<button data-pmode="${t}:puppet" class="${T.mode === 'puppet' ? 'on' : ''}">Make puppet</button>` : '') + `</div>` +
+      (T.mode === 'select' ? `<div class="ld">${T.provs.size} selected · ${D.picking === t ? '<b>Click provinces of ' + G.esc(cname(G, t)) + ' on the map to add or remove them</b>' : ''}</div><div class="lv"><button data-ppick="${t}" class="${D.picking === t ? 'on' : ''}">${D.picking === t ? 'Done selecting' : 'Pick on map'}</button><button data-pocc="${t}">Select occupied</button><button data-pclear="${t}">Clear</button></div>` : '') + `</div>`;
+  }
+  h += `<div class="er"><span><label><input type="checkbox" id="prep" ${D.rep ? 'checked' : ''}> Demand reparations (25% of their taxes for 1 year)</label></span></div>`;
+  h += `<div class="lv"><button class="primary" id="pconfirm">Sign peace</button><button id="pcancel">Cancel</button></div>`;
+  return h;
+}
+function previewPeace(G) {
+  G.previewPeace = previewPeace;
+  const S = G.S, D = G.peaceDraft;
+  for (const id in S.provinces) G.owner[id] = S.provinces[id].owner;
+  if (D) for (const [t, T] of Object.entries(D.terms)) for (const id in S.provinces) if (S.provinces[id].owner === t && (T.mode === 'all' || (T.mode === 'select' && T.provs.has(+id)))) G.owner[id] = G.player;
+  G.applyMode && G.applyMode();
+}
+function endPeaceDraft(G) { G.peaceDraft = null; previewPeace(G); }
+function bindPeace(G) {
+  const S = G.S, D = G.peaceDraft;
+  document.querySelectorAll('#mwin [data-pmode]').forEach(b => b.onclick = () => { const [t, m] = b.dataset.pmode.split(':'); D.terms[t].mode = m; if (m !== 'select' && D.picking === t) D.picking = null; previewPeace(G); refreshMil(G); });
+  document.querySelectorAll('#mwin [data-ppick]').forEach(b => b.onclick = () => { D.picking = D.picking === b.dataset.ppick ? null : b.dataset.ppick; refreshMil(G); });
+  document.querySelectorAll('#mwin [data-pocc]').forEach(b => b.onclick = () => { const t = b.dataset.pocc; const w = S.wars.find(x => x.id === D.war); for (const id in S.provinces) { const P = S.provinces[id]; if (P.owner === t && w[D.side].includes(P.controller)) D.terms[t].provs.add(+id); } previewPeace(G); refreshMil(G); });
+  document.querySelectorAll('#mwin [data-pclear]').forEach(b => b.onclick = () => { D.terms[b.dataset.pclear].provs.clear(); previewPeace(G); refreshMil(G); });
+  $('#prep').onchange = (e) => { D.rep = e.target.checked; };
+  $('#pcancel').onclick = () => { endPeaceDraft(G); refreshMil(G); };
+  $('#pconfirm').onclick = () => {
+    const w = S.wars.find(x => x.id === D.war); if (!w) { endPeaceDraft(G); return refreshMil(G); }
+    const terms = Object.fromEntries(Object.entries(D.terms).map(([t, T]) => [t, { mode: T.mode, provs: [...T.provs] }]));
+    MIL.forcePeace(S, w, D.side, terms, D.rep, G.log); G.peaceDraft = null; G.refreshOwners(); refreshMil(G); G.updateTop();
+  };
+}
+// map click while picking provinces for a peace deal; returns true if handled
+export function peaceClick(G, id) {
+  const D = G.peaceDraft; if (!D || !D.picking || !id) return false;
+  const P = G.S.provinces[id]; if (!P || P.owner !== D.picking) return true;
+  const set = D.terms[D.picking].provs; if (set.has(id)) set.delete(id); else set.add(id);
+  previewPeace(G); refreshMil(G); return true;
 }
