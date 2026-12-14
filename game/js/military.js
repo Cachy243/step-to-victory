@@ -232,6 +232,15 @@ export function endWar(S, w, winner, meta, log, silent) {
   if (!silent) log && log(winner ? `Peace: ${winSide.join(', ')} won the war against ${loserSide.join(', ')}` : `White peace between ${w.att[0]} and ${w.def[0]}`);
 }
 function nearestOwn(S, tag, from) { const seen = new Set([from]); let q = [from]; let it = 0; while (q.length && it++ < 400) { const n = []; for (const id of q) { if (!isSeaId(id) && S.provinces[id].controller === tag) return id; for (const a of neighbors(S, id)) if (!seen.has(a)) { seen.add(a); n.push(a); } } q = n; } return null; }
+export const LAND_MS = 8000, SEA_MULT = 0.6;
+// 'dead' = enemy warships and none of ours; 'hold' = both present (naval battle decides); null = safe
+function seaThreat(S, tag, zone) {
+  let mine = false, theirs = false;
+  for (const f of Object.values(S.fleets)) if (f.at === zone && Object.values(f.ships).some(n => n > 0)) { if (f.tag === tag || friendly(S, tag, f.tag)) mine = true; else if (atWar(S, tag, f.tag)) theirs = true; }
+  return theirs ? (mine ? 'hold' : 'dead') : null;
+}
+// real-time landing countdown (called from the render loop while the game is running)
+export function landingTick(S, ms) { for (const id in S.units) { const u = S.units[id]; if (u.landMs > 0) u.landMs -= ms; } }
 function seaDanger(S, tag, zone) {
   let mine = 0, theirs = 0;
   for (const f of Object.values(S.fleets)) if (f.at === zone) { const p = fleetPower(S, f).atk; if (f.tag === tag || friendly(S, tag, f.tag)) mine += p; else if (atWar(S, tag, f.tag)) theirs += p; }
@@ -245,7 +254,7 @@ export function travelHours(S, u, from, to) {
   if (isSeaId(from) || isSeaId(to)) {
     const [ax, ay] = nodeXY(S, from), [bx, by] = nodeXY(S, to);
     const dist = Math.hypot(ax - bx, ay - by) * KM_PER_PX((ay + by) / 2, m);
-    return Math.max(4, dist / 16) + (isSeaId(from) !== isSeaId(to) ? 14 : 0);
+    return Math.max(4, dist / 16) + (!isSeaId(from) && isSeaId(to) ? 14 : 0);
   }
   const a = m.provinces[from - 1], b = m.provinces[to - 1];
   const dist = Math.hypot(a.x - b.x, a.y - b.y) * KM_PER_PX((a.y + b.y) / 2, m);
@@ -311,6 +320,7 @@ function unitPower(S, u, role, prov) {
   let defMul = rd * (1 + (dm.groundDef || 0) + (mm.groundDef || 0) + (gm.def || 0)) * (u.type === 'infantry' ? 1 + (dm.infDef || 0) + (mm.infDef || 0) : u.type === 'tank' ? 1 + (mm.tankDef || 0) : 1);
   if (role === 'A') { atkMul *= ter.atk * (u.type === 'tank' ? ter.tank : 1) * (1 + (dm.terrainAtk || 0) * (ter.atk < 1 ? 1 : 0)); }
   else { atkMul *= 1 + 0.25 * u.ent * ter.ent * (1 + (dm.entrench || 0) + (gm.entrench || 0)); defMul *= 1 + 0.15 * u.ent + 0.1 * (S.provinces[prov].fort || 0); }
+  if (isSeaId(u.prov) && !(u.landMs <= 0)) { atkMul *= SEA_MULT; defMul *= SEA_MULT; } // still at sea / landing
   const s = Math.max(0.05, u.str);
   return { soft: U.soft * atkMul * s, hard: U.hard * atkMul * s, def: U.def * defMul * s, brk: U.brk * atkMul * s, armor: U.armor, pierce: U.pierce, hardness: U.hardness };
 }
@@ -342,7 +352,7 @@ export function battleStep(S, b, log) {
   const cas = airSupport(S, A[0].tag, prov, defTag);
   const casD = airSupport(S, defTag, prov, A[0].tag);
   const mmA = S.countries[A[0].tag].milMods || {};
-  const river = (b.river ? Math.min(1, 0.75 + (mmA.river || 0)) : 1) * (b.amph && A.some(u => isSeaId(u.prov)) ? 0.5 : 1);
+  const river = (b.river ? Math.min(1, 0.75 + (mmA.river || 0)) : 1);
   let bomb = 0; for (const z of (S.meta.provinces[prov - 1].sea || [])) for (const f of Object.values(S.fleets)) if (f.at === 60000 + z && f.tag === A[0].tag) for (const k in f.ships) bomb += (SHIPS[k].bombard || 0) * f.ships[k];
   sa.soft *= 1 + Math.min(0.3, bomb); sa.hard *= 1 + Math.min(0.3, bomb);
   sa.soft *= flank * river * (1 + cas); sa.hard *= flank * river * (1 + cas);
@@ -409,12 +419,14 @@ export function hourly(S, log) {
   const byProv = indexUnits(S);
   for (const id in S.units) {
     const u = S.units[id]; if (!u) continue;
-    if (u.battle) { if (S.battles[u.battle]) continue; u.battle = null; }
-    if (isSeaId(u.prov)) { // at sea: transports are vulnerable to enemy fleets
-      const danger = seaDanger(S, u.tag, u.prov);
-      if (danger > 0) { u.str = Math.max(0, u.str - 0.03 * danger); u.org = Math.max(0, u.org - 0.05); if (u.str <= 0.02) { delete S.units[u.id]; log && log(`A ${UNITS[u.type].name} division of ${u.tag} was sunk at sea`, u.tag); continue; } }
-      if (!u.path.length) { const home = nearestOwn(S, u.tag, u.prov); if (home) { const p = findPath(S, u, home); if (p) u.path = p; } }
+    if (!S.realTime && u.landMs > 0) u.landMs -= LAND_MS / 20; // headless sims: ~20 game hours
+    if (isSeaId(u.prov)) { // at sea: any enemy warship annihilates transports unless our own ships are there to fight it
+      const th = seaThreat(S, u.tag, u.prov);
+      if (th === 'dead') { if (u.battle && S.battles[u.battle]) S.battles[u.battle].att = S.battles[u.battle].att.filter(x => x !== u.id); delete S.units[u.id]; log && log(`A ${UNITS[u.type].name} division of ${u.tag} was annihilated at sea`, u.tag); continue; }
+      if (th === 'hold') continue; // waiting for the naval battle to be decided
+      if (!u.path.length && !u.battle) { const home = nearestOwn(S, u.tag, u.prov); if (home) { const p = findPath(S, u, home); if (p) u.path = p; } }
     }
+    if (u.battle) { if (S.battles[u.battle]) continue; u.battle = null; }
     if (u.siege > 0) {
       u.siege--;
       const P = S.provinces[u.prov];
@@ -427,6 +439,8 @@ export function hourly(S, log) {
     if (!canEnter(S, u.tag, next)) { u.path = []; continue; }
     const nc = isSeaId(next) ? null : S.provinces[next].controller;
     const there = byProv.get(next) || [];
+    const landing = isSeaId(u.prov) && !isSeaId(next);
+    if (landing && u.landMs == null) u.landMs = LAND_MS; // landing takes 8 real seconds (stats x0.6 until done)
     if (!isSeaId(next) && there.some(o => atWar(S, u.tag, o.tag))) {
       // attack: join or create battle
       if (UNITS[u.type].defensive) { u.path = []; continue; }
@@ -435,10 +449,11 @@ export function hourly(S, log) {
       if ((S.meta.provinces[next - 1].riv || []).includes(u.prov)) b.river = true;
       if (!b.att.includes(u.id)) b.att.push(u.id); u.battle = next; u.ent = 0; continue;
     }
+    if (landing && u.landMs > 0) continue; // still landing
     u.prog += 1;
-    const need = travelHours(S, u, u.prov, next);
+    const need = landing ? 1 : travelHours(S, u, u.prov, next);
     if (u.prog >= need) {
-      u.prov = next; u.path.shift(); u.prog = 0; u.ent = 0;
+      u.prov = next; u.path.shift(); u.prog = 0; u.ent = 0; if (!isSeaId(next)) u.landMs = null;
       if (nc && atWar(S, u.tag, nc)) { // occupy
         const P = S.provinces[next];
         u.siege = Math.round(4 + Math.min(72, P.pop / 120000) + P.fort * 24);

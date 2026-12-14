@@ -242,6 +242,7 @@ function drawLabels() {
 // ---------- frame loop ----------
 let fpsT = performance.now(), fpsN = 0;
 function frame(now) {
+  if (G.S && G.speed > 0 && G.lastFrameT) MIL.landingTick(G.S, Math.min(200, now - G.lastFrameT)); G.lastFrameT = now;
   // keyboard pan
   const sp = 900 / G.cam.zoom / 60;
   if (keys.has('w') || keys.has('arrowup')) { G.cam.y -= sp; clampCam(); }
@@ -356,7 +357,7 @@ function pickNation(tag) {
 $('#btn-play').onclick = () => {
   G.player = G.pickTag; $('#pick').classList.add('hidden'); $('#hud').classList.remove('hidden');
   G.S = SIM.newGame(G.meta, G.player, $('#difficulty').value); G.S.time = G.time; G.S.showAI = SETTINGS.showAI;
-  MIL.initMilitary(G.S, G.meta); AI.initAI(G.S); G.S.peaceOffers = []; initPolitics(G.S, Math.random); G.S.logFn = G.log; initMissions(G.S, G.player);
+  MIL.initMilitary(G.S, G.meta); AI.initAI(G.S); G.S.peaceOffers = []; initPolitics(G.S, Math.random); G.S.logFn = G.log; initMissions(G.S, G.player); G.S.realTime = true;
   for (const tag in G.S.countries) { const u = MIL.upkeep(G.S, tag); G.S.countries[tag].armyUpkeep = u.money; G.S.countries[tag].armyOil = u.oil; const r = SIM.computeTick(G.S, G.meta, tag, true); G.S.countries[tag].last = { ...r, stock: undefined, mods: undefined, ppGain: 1.8 }; }
   for (const tag in G.S.countries) { const u = MIL.upkeep(G.S, tag); G.S.countries[tag].armyUpkeep = u.money; G.S.countries[tag].armyOil = u.oil; }
   initEconUI(G); initMilUI(G); initPolUI(G); G.labelsDirty = true;
@@ -406,7 +407,7 @@ function hasSave() { try { return !!localStorage.getItem('stv_save'); } catch (e
 $('#btn-load').onclick = () => {
   let S; try { S = JSON.parse(localStorage.getItem('stv_save')); } catch (e) { return; }
   if (!S) return;
-  G.S = S; G.player = S.player; G.time = S.time; MIL.attachMeta(S, G.meta); S.peaceOffers = S.peaceOffers || []; S.logFn = G.log; if (!S.countries[S.player].laws) initPolitics(S, Math.random);
+  G.S = S; G.player = S.player; G.time = S.time; MIL.attachMeta(S, G.meta); S.peaceOffers = S.peaceOffers || []; S.logFn = G.log; S.realTime = true; if (!S.countries[S.player].laws) initPolitics(S, Math.random);
   for (const id in S.provinces) G.owner[id] = S.provinces[id].owner;
   G.worker.postMessage({ type: 'setTime', time: S.time });
   $('#menu').classList.add('hidden'); $('#hud').classList.remove('hidden');
