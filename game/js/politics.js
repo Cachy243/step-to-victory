@@ -131,17 +131,19 @@ export const LEADER_ALIGN = { Moderate: null, Socialist: ['Socialism', 'Communis
 const FIRST = ['Alex', 'Marta', 'Jonas', 'Elena', 'Viktor', 'Sofia', 'Omar', 'Lucia', 'Pavel', 'Ines', 'Mehmet', 'Clara', 'Hugo', 'Yara', 'Nikos', 'Anna', 'Karim', 'Laura', 'Stefan', 'Leila', 'Tomas', 'Irina', 'Marco', 'Nadia'];
 const LAST = ['Novak', 'Garcia', 'Müller', 'Rossi', 'Petrov', 'Dubois', 'Kaya', 'Haddad', 'Kowalski', 'Silva', 'Jensen', 'Popescu', 'Ivanov', 'Martin', 'Nagy', 'Costa', 'Weber', 'Ferrari', 'Yilmaz', 'Benali', 'Larsen', 'Horvat'];
 
-export function makeCandidate(R, key, ideology, loyalBias = 0) {
-  const al = Object.keys(LEADER_ALIGN); let align = al[Math.floor(R() * al.length)];
-  if (R() < 0.45 + loyalBias) align = 'Moderate';
-  if (R() < 0.25 + loyalBias) align = Object.keys(LEADER_ALIGN).find(a => LEADER_ALIGN[a]?.includes(ideology)) || align;
+export const ALIGN_CHANCE = [0.10, 0.20, 0.30, 0.45, 0.60]; // chance a candidate shares the nation's ideological wing, by Party Loyalty level
+export function wingAlign(ideology) { return Object.keys(LEADER_ALIGN).find(a => LEADER_ALIGN[a]?.includes(ideology)) || 'Moderate'; }
+export function isAligned(L, ideology) { return L.align === wingAlign(ideology); }
+export function makeCandidate(R, key, ideology, chance = 0.3) {
+  const own = wingAlign(ideology); const others = Object.keys(LEADER_ALIGN).filter(a => a !== own);
+  const align = R() < chance ? own : others[Math.floor(R() * others.length)];
   const lvl = R() < 0.3 ? 2 : 1; const roll = 0.6 + R() * 0.4;
   return { key, name: FIRST[Math.floor(R() * FIRST.length)] + ' ' + LAST[Math.floor(R() * LAST.length)], align, level: lvl, xp: lvl === 2 ? 1000 : 0, roll, cost: Math.round((40 + R() * 60) * (lvl === 2 ? 1.3 : 1)), upkeep: +(0.15 + R() * 0.35).toFixed(2), corrupt: false };
 }
 export function leaderMods(L, ideology, ideoPowerLoyal = 0) {
   const D = LEADERS[L.key]; const m = {};
   let mult = L.roll * Math.pow(1.15, L.level - 1);
-  if (L.align !== 'Moderate') { const sup = LEADER_ALIGN[L.align]?.includes(ideology); if (ideology !== 'Non-Aligned') mult *= sup ? 1.25 * (1 + ideoPowerLoyal) : 0.75; }
+  if (isAligned(L, ideology)) mult *= 1.25 * (1 + ideoPowerLoyal); // aligned leaders (same ideological wing) give +25%
   const add = (o) => { for (const k in o) m[k] = (m[k] || 0) + o[k] * ((k === 'diplomaticActions' || k === 'corruption') ? 1 : mult); };
   add(D.m); if (L.level >= 2 && D.l2) add(D.l2); if (L.level >= 3 && D.l3) add(D.l3); if (L.level >= 4 && D.l4) add(D.l4);
   if (L.corrupt) m.corruption = (m.corruption || 0) + 0.15;
@@ -161,8 +163,8 @@ export function initPolitics(S, R) {
 export function rollCandidates(C, R, n) {
   const keys = Object.keys(LEADERS).filter(k => !(C.leaders || []).some(l => l.key === k));
   const out = []; const used = new Set();
-  const bias = C.laws?.partyLoyalty >= 3 ? 0.15 : 0;
-  while (out.length < n && used.size < keys.length) { const k = keys[Math.floor(R() * keys.length)]; if (used.has(k)) continue; used.add(k); out.push(makeCandidate(R, k, C.ideology, bias)); }
+  const chance = ALIGN_CHANCE[C.laws?.partyLoyalty ?? 2];
+  while (out.length < n && used.size < keys.length) { const k = keys[Math.floor(R() * keys.length)]; if (used.has(k)) continue; used.add(k); out.push(makeCandidate(R, k, C.ideology, chance)); }
   return out;
 }
 export function leaderCap(C, tm) { return 7 + Math.round(tm.leaderCap || 0); }
@@ -195,7 +197,7 @@ export function politicsTick(S, tag, R, log) {
   let up = 0;
   for (const L of C.leaders) {
     up += L.upkeep;
-    L.xp += 15 * (1 + ((politicsMods(C).leaderXp) || 0));
+    L.xp += 15 * (1 + ((politicsMods(C).leaderXp) || 0)) * (isAligned(L, C.ideology) ? 1.5 : 1);
     while (L.level < 10 && L.xp >= LEVEL_XP[L.level - 1]) { L.level++; if (tag === S.player) log(`${LEADERS[L.key].name} ${L.name} reached level ${L.level}`); }
     if (!L.corrupt && L.level >= 2 && R() < 0.004 * (1 + C.corruption / 20)) { L.corrupt = true; if (tag === S.player) log(`${L.name} (${LEADERS[L.key].name}) has become corrupt`, 'x'); }
   }
@@ -213,7 +215,7 @@ export function aiPolitics(S, tag, R, personality) {
   if (aiIdeology(S, C, R, personality)) return; // saving political power for an ideology change
   if (C.leaders.length < 4 && C.pp > 120 && C.candidates.length) {
     const pref = { naval: 'Military', industrial: 'Economy', conqueror: 'Military', revanchist: 'Military', defensive: 'Military', diplomat: 'Government', pacifist: 'Economy', opportunist: 'Economy' }[personality];
-    const c = C.candidates.sort((a, b) => (LEADERS[b.key].cat === pref) - (LEADERS[a.key].cat === pref))[0];
+    const sc = (x) => (LEADERS[x.key].cat === pref ? 1 : 0) + (isAligned(x, C.ideology) ? 1.5 : 0); const c = C.candidates.sort((a, b) => sc(b) - sc(a))[0];
     if (C.pp >= c.cost) { C.pp -= c.cost; C.leaders.push(c); C.candidates = C.candidates.filter(x => x !== c); }
   }
   if (C.pp > 200 && C.policies.length < 3) {

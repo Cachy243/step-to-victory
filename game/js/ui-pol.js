@@ -1,7 +1,7 @@
 // Step to Victory - politics & technology panels
 import { BRANCHES, ALL_TECHS, techLevel, available, levelCost, capPerTick, techMods } from './techs.js';
 import { FORMABLES, formableProgress, canForm, form } from './formables.js';
-import { PROJECTS, canProject, startProject, IDEOLOGIES, IDEO_PATH, ideologyCost, LAWS, POLICIES, LEADERS, leaderMods, canPolicy, rollCandidates, leaderCap, LEVEL_XP } from './politics.js';
+import { isAligned, PROJECTS, canProject, startProject, IDEOLOGIES, IDEO_PATH, ideologyCost, LAWS, POLICIES, LEADERS, leaderMods, canPolicy, rollCandidates, leaderCap, LEVEL_XP } from './politics.js';
 
 const $ = (s) => document.querySelector(s);
 let open = null, tab = 'laws';
@@ -86,10 +86,10 @@ function politicsHTML(G) {
     h += `<h4>Active leaders (${C.leaders.length}/${cap})</h4>`;
     for (const [i, L] of C.leaders.entries()) {
       const nx = LEVEL_XP[L.level - 1];
-      h += `<div class="pol act"><div><b>${G.esc(L.name)}</b> · ${LEADERS[L.key].name} <small>Lv ${L.level} · ${L.align}${L.corrupt ? ' · <span class="neg">Corrupt</span>' : ''} · ${L.upkeep} PP/5d</small><div class="ld">${modText(leaderMods(L, C.ideology))}</div>${nx ? `<div class="bar"><i style="width:${Math.min(100, L.xp / nx * 100)}%"></i></div>` : ''}</div><div class="col">${L.corrupt && L.level >= 3 ? `<button class="bb" data-deputy="${i}">Promote deputy</button>` : ''}<button class="bb" data-dismiss="${i}">Dismiss</button></div></div>`;
+      h += `<div class="pol act"><div><b>${G.esc(L.name)}</b> · ${LEADERS[L.key].name} <small>Lv ${L.level} · ${alignTag(L, C)}${L.corrupt ? ' · <span class="neg">Corrupt</span>' : ''} · ${L.upkeep} PP/5d</small><div class="ld">${modText(leaderMods(L, C.ideology))}</div>${nx ? `<div class="bar"><i style="width:${Math.min(100, L.xp / nx * 100)}%"></i></div>` : ''}</div><div class="col">${L.corrupt && L.level >= 3 ? `<button class="bb" data-deputy="${i}">Promote deputy</button>` : ''}<button class="bb" data-dismiss="${i}">Dismiss</button></div></div>`;
     }
     h += `<h4>Candidates</h4><div class="lv"><button id="reroll">Reshuffle candidates (${LAWS.partyLoyalty.levels[C.laws.partyLoyalty].m.reroll || 150} PP)</button></div>`;
-    for (const [i, L] of C.candidates.entries()) h += `<div class="pol"><div><b>${G.esc(L.name)}</b> · ${LEADERS[L.key].name} <small>Lv ${L.level} · ${L.align} · ${L.upkeep} PP/5d</small><div class="ld">${modText(leaderMods(L, C.ideology))}</div></div><button class="bb" data-hire="${i}" ${C.leaders.length >= cap || C.leaders.some(x => x.key === L.key) ? 'disabled title="Leader cap reached or same role already active"' : ''}>Hire ${L.cost} PP</button></div>`;
+    for (const [i, L] of C.candidates.entries()) h += `<div class="pol"><div><b>${G.esc(L.name)}</b> · ${LEADERS[L.key].name} <small>Lv ${L.level} · ${alignTag(L, C)} · ${L.upkeep} PP/5d</small><div class="ld">${modText(leaderMods(L, C.ideology))}</div></div><button class="bb" data-hire="${i}" ${C.leaders.length >= cap || C.leaders.some(x => x.key === L.key) ? 'disabled title="Leader cap reached or same role already active"' : ''}>Hire ${L.cost} PP</button></div>`;
   }
   return h;
 }
@@ -137,3 +137,5 @@ function bindTech(G) {
   document.querySelectorAll('#pwin [data-rm]').forEach(b => b.onclick = () => { C.techQueue.splice(+b.dataset.rm, 1); refreshPol(G); });
   document.querySelectorAll('#pwin [data-up]').forEach(b => b.onclick = () => { const i = +b.dataset.up; if (i > 0) { const q = C.techQueue; [q[i - 1], q[i]] = [q[i], q[i - 1]]; } refreshPol(G); });
 }
+
+function alignTag(L, C) { const a = isAligned(L, C.ideology); return `<span style="color:${a ? '#7c7' : '#999'}" title="${a ? 'Aligned with your ideological wing: +50% XP, +25% bonuses' : 'Not aligned with your ideology'}">${L.align}${a ? ' ✔' : ''}</span>`; }
