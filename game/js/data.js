@@ -50,6 +50,7 @@ export const BUILD = {
   develop: { name: 'Develop City', days: 90 },
   institute: { name: 'Research Institute', cost: 30e6, days: 80 },
   airport: { name: 'Airport', cost: 20e6, days: 60 },
+  shipyard: { name: 'Shipyard', cost: 30e6, days: 90, steel: 5 },
   fort: { name: 'Fortifications', cost: 15e6, days: 45, steel: 2 },
 };
 

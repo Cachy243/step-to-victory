@@ -128,6 +128,8 @@ export function provinceEconHTML(G, id) {
   let h = `<h4>Economy</h4><div><span>City tier</span><b>${'I II III IV V VI VII VIII'.split(' ')[P.tier - 1]}</b></div><div><span>Infrastructure</span><b>${P.infra}/10</b></div>`;
   const dep = Object.entries(P.deposits);
   h += `<div><span>Resources</span><b>${dep.length ? dep.map(([r, a]) => r + ' ' + n1(a)).join(', ') : 'None'}${P.mine ? ' (mine)' : ''}</b></div>`;
+  const extra = [P.airport && 'Airport', P.shipyard && 'Shipyard', P.fort && 'Fort ' + P.fort, P.institute && 'Research Institute', P.blockaded && '⚠ Blockaded'].filter(Boolean);
+  if (extra.length) h += `<div><span>Buildings</span><b>${extra.join(', ')}</b></div>`;
   h += `<div><span>Factories</span><b>${P.factories.length ? P.factories.map(f => FACTORIES[f].name.split(' ')[0]).join(', ') : 'None'} (${P.factories.length}/${SIM.maxFactories(P)})</b></div>`;
   if (P.owner === G.player) {
     const q = C.queue.filter(x => x.prov === id);
@@ -135,7 +137,7 @@ export function provinceEconHTML(G, id) {
     const btn = (kind, label, sub) => { const why = SIM.canBuild(S, G.player, P, kind, sub); const cost = SIM.buildCost(S, G.player, P, kind);
       const tip = sub ? `${FACTORIES[sub].name}: ${Object.entries(FACTORIES[sub].input).map(([r, a]) => a + ' ' + r).join(' + ')} → ${Object.entries(FACTORIES[sub].output).map(([r, a]) => a + ' ' + r)} per 5 days` : '';
       return `<button class="bb" data-build="${kind}" ${sub ? `data-sub="${sub}"` : ''} title="${G.esc((why ? why + ' — ' : '') + tip)}" ${why ? 'disabled' : ''}>${label}<small>${money(G, cost)}</small></button>`; };
-    h += `<h4>Build</h4><div class="builds">` + btn('mine', 'Mine') + btn('infrastructure', 'Infrastructure') + btn('develop', 'Develop City') + btn('institute', 'Research Inst.') + `</div>`;
+    h += `<h4>Build</h4><div class="builds">` + btn('mine', 'Mine') + btn('infrastructure', 'Infrastructure') + btn('develop', 'Develop City') + btn('institute', 'Research Inst.') + btn('airport', 'Airport') + btn('fort', 'Fortification') + ((G.meta.provinces[id - 1].sea || []).length ? btn('shipyard', 'Shipyard') : '') + `</div>`;
     h += `<h4>Build factory</h4><div class="builds">` + Object.entries(FACTORIES).map(([k, f]) => btn('factory', f.name.replace(' Factory', '').replace(' Manufactory', '').replace(' Facility', ''), k)).join('') + `</div>`;
 
   }

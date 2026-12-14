@@ -3,7 +3,7 @@ import { ownedProvinces, countryPop, aiEconomy, startBuild } from './sim.js';
 import { aiResearch } from './techs.js';
 import { aiPolitics } from './politics.js';
 import { aiForm } from './formables.js';
-import { UNITS, AIR, atWar, allies, startJustify, declareWar, endWar, createFront, borderProvinces, recruit, recruitCost } from './military.js';
+import { SHIPS, recruitShip, orderFleet, isSeaId, findPath, UNITS, AIR, atWar, allies, startJustify, declareWar, endWar, createFront, borderProvinces, recruit, recruitCost } from './military.js';
 
 export const PERSONALITIES = {
   conqueror: { name: 'Conqueror', aggression: 9, patience: 3, loyalty: 5, risk: 7, ambition: 9, army: 1.5 },
@@ -83,7 +83,11 @@ function aiMilitary(S, tag) {
   if (airport && C.treasury > 60e6 && bal > 0 && (C.stock['Aircraft Parts'] || 0) >= 5 && C.recruits.filter(r => r.air).length < 1) recruit(S, tag, Math.random() < 0.6 ? 'fighter' : 'attacker', airport.id, true, 5);
   // demobilise a bit in long peace with a deficit
   if (bal < 0 && (!C.atWar || C.treasury < 0)) {
-    if (myUnits.length > target && myUnits.length > 0) { const u = myUnits.find(u => u.type !== 'infantry' && !u.battle) || myUnits.find(u => !u.battle); if (u) delete S.units[u.id]; }
+    const navy = Object.values(S.fleets).filter(f => f.tag === tag && !f.path.length);
+    const exp = ['carrier', 'battleship', 'submarine', 'destroyer', 'frigate'];
+    let scrapped = false;
+    for (const k of exp) { const f = navy.find(f => f.ships[k] > 0); if (f && (L?.expense.military || 0) > (L?.income.tax || 0) * 0.5) { f.ships[k]--; scrapped = true; break; } }
+    if (!scrapped && myUnits.length > target && myUnits.length > 0) { const u = myUnits.find(u => u.type !== 'infantry' && !u.battle) || myUnits.find(u => !u.battle); if (u) delete S.units[u.id]; }
     for (const k of ['research', 'education', 'healthcare', 'government', 'security']) if (C.econ[k] > 1) { C.econ[k]--; break; }
     if (C.econ.military > 3 && !C.atWar) C.econ.military--;
   } else if (bal > (L?.income.tax || 0) * 0.3 && C.treasury > 50e6) { for (const k of ['research', 'education', 'security', 'government', 'healthcare']) if (C.econ[k] < 4) { C.econ[k]++; break; } }
@@ -92,10 +96,35 @@ function aiMilitary(S, tag) {
     const threatProv = ownedProvinces(S, tag).find(p => p.fort < 3 && S.meta.provinces[p.id - 1].adj.some(a => S.provinces[a].owner !== tag));
     if (threatProv) startBuild(S, tag, threatProv, 'fort');
   }
+  // navy: coastal countries keep a small fleet
+  const coastal = ownedProvinces(S, tag).filter(p => p.controller === tag && (S.meta.provinces[p.id - 1].sea || []).length);
+  const fleetSize = Object.values(S.fleets).filter(f => f.tag === tag).reduce((s, f) => s + Object.values(f.ships).reduce((a, b) => a + b, 0), 0);
+  if (coastal.length && bal > (L?.income.tax || 0) * 0.15 && C.treasury > 80e6 && fleetSize < Math.min(14, coastal.length) && !C.recruits.some(r => r.ship)) {
+    const port = coastal.sort((a, b) => b.pop - a.pop)[0];
+    recruitShip(S, tag, C.treasury > 200e6 && Math.random() < 0.3 ? 'destroyer' : Math.random() < 0.3 ? 'submarine' : 'frigate', port.id, 1);
+  }
   // fronts during war
   const ens = enemies(S, tag);
   if (!ens.length) { for (const u of myUnits) if (u.front) u.front = null; for (const f of Object.values(S.fronts)) if (f.tag === tag) delete S.fronts[f.id]; return; }
   const active = ens.filter(e => borderProvinces(S, tag, e).length);
+  // fleets hunt enemy fleets / sit off enemy coasts
+  for (const f of Object.values(S.fleets).filter(f => f.tag === tag && !f.path.length)) {
+    const e = ens[0]; const cap = S.capitals[e]; const zs = S.meta.provinces[cap - 1]?.sea || [];
+    const target = zs.length ? 60000 + zs[0] : null; if (target && target !== f.at && Math.random() < 0.3) orderFleet(S, [f.id], target);
+  }
+  // naval invasion when an enemy cannot be reached over land
+  const overseas = ens.filter(e => !borderProvinces(S, tag, e).length);
+  if (overseas.length && Math.random() < 0.25) {
+    const e = overseas[0];
+    const targets = ownedProvinces(S, e).filter(p => p.controller === e && (S.meta.provinces[p.id - 1].sea || []).length);
+    const free = myUnits.filter(u => !u.battle && !u.path.length && !isSeaId(u.prov) && (!u.front || !S.fronts[u.front]) && !UNITS[u.type].defensive);
+    const myNav = Object.values(S.fleets).filter(f => f.tag === tag).reduce((s, f) => s + Object.values(f.ships).reduce((a, b) => a + b, 0), 0);
+    const theirNav = Object.values(S.fleets).filter(f => f.tag === e).reduce((s, f) => s + Object.values(f.ships).reduce((a, b) => a + b, 0), 0);
+    if (targets.length && free.length >= 3 && myNav >= theirNav * 0.8) {
+      const t = targets.sort((a, b) => a.pop - b.pop)[0];
+      for (const u of free.slice(0, Math.ceil(free.length * 0.6))) { const p = findPath(S, u, t.id); if (p) { u.path = p; u.prog = 0; } }
+    }
+  }
   if (!active.length) return;
   const free = myUnits.filter(u => !u.front || !S.fronts[u.front]);
   for (let i = 0; i < active.length; i++) {

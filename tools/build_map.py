@@ -266,8 +266,35 @@ for i in missing:  # stamp tiny ones
     xi, yi = int(x), int(y)
     ids[max(0, yi - 1):yi + 2, max(0, xi - 1):xi + 2] = i + 1
 
-# ---------------- sea zones (for navy, later phases) ----------------
+# ---------------- sea zones (navy) ----------------
+from scipy import ndimage
 sea = ids == 0
+dland = ndimage.distance_transform_edt(sea)
+seed = np.zeros((H, W), np.int32); zc = 0
+step = 115
+for gy in range(step // 2, H, step):
+    for gx in range(step // 2, W, step):
+        if not sea[gy, gx] or dland[gy, gx] < 5: continue
+        i_, j_ = gx // step, gy // step
+        if dland[gy, gx] > 150 and (i_ % 2 or j_ % 2): continue   # open ocean: 1/4 density
+        if 70 < dland[gy, gx] <= 150 and (i_ + j_) % 2: continue  # off-shore: 1/2 density
+        zc += 1; seed[gy, gx] = zc
+# guarantee small enclosed seas (Sea of Marmara, Gulf of Corinth...) get a seed
+lab, nlab = ndimage.label(sea)
+has = ndimage.maximum(seed, lab, index=np.arange(1, nlab + 1))
+sizes = ndimage.sum(np.ones_like(lab), lab, index=np.arange(1, nlab + 1))
+for i in range(nlab):
+    if has[i] == 0 and sizes[i] > 400:
+        ys, xs = np.nonzero(lab == i + 1); k = len(ys) // 2; zc += 1; seed[ys[k], xs[k]] = zc
+_, (iy, ix) = ndimage.distance_transform_edt(seed == 0, return_indices=True)
+zone = seed[iy, ix]
+zone[~sea] = 0
+# drop sea pixels in tiny disconnected lakes (stay impassable water)
+for i in range(nlab):
+    if sizes[i] <= 400: zone[lab == i + 1] = 0
+SEA0 = 60000
+ids = np.where(zone > 0, SEA0 + zone, ids)
+print('sea zones', zc)
 # ---------------- relief texture ----------------
 sr = Image.open(os.path.join(RELIEF, 'shadedrelief.jpg'))
 et = Image.open(os.path.join(RELIEF, 'etopo1.jpg')).convert('L')
@@ -320,7 +347,7 @@ Image.fromarray(idimg).save(os.path.join(OUT, 'provinces.png'), optimize=False, 
 
 # ---------------- province attributes ----------------
 N = len(provinces)
-flat = ids.ravel()
+flat = np.where(ids >= SEA0, 0, ids).ravel()
 cnts = np.bincount(flat, minlength=N + 2)[:N + 2] if True else None
 cnts = np.bincount(np.minimum(flat, N + 1), minlength=N + 2)
 yy, xx = np.mgrid[0:H, 0:W]
@@ -331,7 +358,7 @@ rr = np.bincount(fl, weights=rgbs[:, :, 0].ravel(), minlength=N + 2)
 gg = np.bincount(fl, weights=rgbs[:, :, 1].ravel(), minlength=N + 2)
 bb = np.bincount(fl, weights=rgbs[:, :, 2].ravel(), minlength=N + 2)
 # adjacency (4-neighbour)
-adj = collections.defaultdict(set); coast = set()
+adj = collections.defaultdict(set); coast = set(); psea = collections.defaultdict(set); zadj = collections.defaultdict(set)
 for a, b in ((ids[:, :-1], ids[:, 1:]), (ids[:-1, :], ids[1:, :])):
     m = a != b
     pa, pb = a[m], b[m]
@@ -340,6 +367,8 @@ for a, b in ((ids[:, :-1], ids[:, 1:]), (ids[:-1, :], ids[1:, :])):
         x, y = int(x), int(y)
         if x == 0 and 0 < y <= N: coast.add(y)
         elif 0 < x <= N and 0 < y <= N: adj[x].add(y); adj[y].add(x)
+        elif 0 < x <= N and SEA0 < y < 65535: coast.add(x); psea[x].add(y - SEA0)
+        elif SEA0 < x < 65535 and SEA0 < y < 65535: zadj[x - SEA0].add(y - SEA0); zadj[y - SEA0].add(x - SEA0)
 # straits / short sea links
 STRAITS = [((-5.6, 35.9), (-5.6, 36.1)), ((28.98, 41.0), (29.03, 41.05)), ((26.4, 40.1), (26.7, 40.3)), ((15.6, 38.2), (15.65, 38.3)),
            ((12.6, 55.6), (12.7, 56.0)), ((10.9, 55.3), (10.2, 55.3)), ((1.4, 51.0), (1.7, 50.9))]
@@ -403,7 +432,7 @@ for i, p in enumerate(provinces):
         if best: cx, cy = best['x'], best['y']
         else:
             rp = p['geom'].representative_point(); cx, cy = proj(rp.x, rp.y)
-    out_p.append({'id': pid, 'name': p['name'], 'tag': tag, 'x': round(cx, 1), 'y': round(cy, 1), 'area': int(area), 'pop': pop,
+    out_p.append({'sea': sorted(psea[pid]), 'id': pid, 'name': p['name'], 'tag': tag, 'x': round(cx, 1), 'y': round(cy, 1), 'area': int(area), 'pop': pop,
                   'terrain': terrain, 'coastal': pid in coast, 'adj': sorted(adj[pid]),
                   'city': best['name'] if best else p['name'].split(' (')[0], 'cityPop': int(best['pop']) if best else 0,
                   'cx': best['x'] if best else round(cx, 1), 'cy': best['y'] if best else round(cy, 1)})
@@ -433,7 +462,32 @@ for t in tags:
     ps = [q for q in out_p if q['tag'] == t]
     out_c.append({'tag': t, 'name': NAMES[t], 'color': COLORS.get(t, (160, 160, 160)), 'capital': cap_prov[t],
                   'pop': sum(q['pop'] for q in ps), 'provinces': len(ps)})
-meta = {'width': W, 'height': H, 'lon0': LON0, 'lon1': LON1, 'lat0': LAT0, 'lat1': LAT1, 'waste': WASTE,
+# sea zone info
+zf = np.where(ids >= SEA0, ids - SEA0, 0).ravel(); zf = np.where(ids.ravel() == 65535, 0, zf)
+zn = np.bincount(zf, minlength=zc + 1); zx = np.bincount(zf, weights=xx.ravel(), minlength=zc + 1); zy = np.bincount(zf, weights=yy.ravel(), minlength=zc + 1)
+def seaname(x, y):
+    lo, la = unproj(x, y)
+    if lo > 46.5 and la > 36: return 'Caspian Sea'
+    if lo > 46 and la < 31: return 'Persian Gulf'
+    if lo > 32 and la < 30.5: return 'Red Sea'
+    if 27 < lo < 42 and 40.5 < la < 47.5: return 'Black Sea'
+    if 34 < lo < 40 and 44.5 < la < 47.5: return 'Sea of Azov'
+    if 12 < lo < 20 and 40 < la < 46: return 'Adriatic Sea'
+    if 22 < lo < 28 and 35 < la < 41: return 'Aegean Sea'
+    if -6 < lo < 36.5 and 30 < la < 44: return 'Mediterranean Sea'
+    if 9 < lo < 31 and 53.5 < la < 66: return 'Baltic Sea'
+    if -4 < lo < 9.5 and 50.5 < la < 61: return 'North Sea'
+    if lo > 15 and la > 68: return 'Barents Sea'
+    if -12 < lo < 16 and la > 61: return 'Norwegian Sea'
+    if -10 < lo < -1 and 43 < la < 48.5: return 'Bay of Biscay'
+    return 'Atlantic Ocean'
+seaz = []
+cnt_names = collections.Counter()
+for z in range(1, zc + 1):
+    if zn[z] == 0: continue
+    nm = seaname(zx[z] / zn[z], zy[z] / zn[z]); cnt_names[nm] += 1
+    seaz.append({'id': z, 'name': f'{nm} {cnt_names[nm]}', 'x': round(zx[z] / zn[z], 1), 'y': round(zy[z] / zn[z], 1), 'adj': sorted(zadj[z]), 'area': int(zn[z])})
+meta = {'seaBase': SEA0, 'seaZones': seaz, 'width': W, 'height': H, 'lon0': LON0, 'lon1': LON1, 'lat0': LAT0, 'lat1': LAT1, 'waste': WASTE,
         'provinces': out_p, 'countries': out_c}
 json.dump(meta, open(os.path.join(OUT, 'map.json'), 'w'), separators=(',', ':'))
 print('done', N, 'provinces', len(out_c), 'countries')

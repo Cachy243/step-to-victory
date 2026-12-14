@@ -98,6 +98,7 @@ export function computeTick(S, meta, tag, dry = false) {
       let a = p.deposits[r] * infraMult * (1 + mods.resourceOutput);
       if (p.mine) a *= diamondOk ? 2 : 1.25;
       if (occ) a *= 0.25;
+      if (p.blockaded) a *= 0.6;
       prod[r] += a; income.resources += a * PRICE[r] * 0.06;
     }
   }
@@ -144,7 +145,7 @@ export function computeTick(S, meta, tag, dry = false) {
   const conscTax = CONSC[C.conscription].tax;
   for (const p of provs) {
     if (p.controller !== p.owner) continue;
-    income.tax += p.pop * 0.04 * (1 + 0.3 * (p.tier - 1)) * taxLaw.taxMult * stabF * (1 + mods.taxIncome + conscTax) * (1 - C.corruption / 200);
+    income.tax += (p.blockaded ? 0.75 : 1) * p.pop * 0.04 * (1 + 0.3 * (p.tier - 1)) * taxLaw.taxMult * stabF * (1 + mods.taxIncome + conscTax) * (1 - C.corruption / 200);
   }
   // expenses
   for (const k of ['security', 'government', 'healthcare', 'education', 'research', 'anticorruption']) expense.laws += spendingCost(S, tag, k) * Math.max(0.2, 1 + (mods.spendingCost || 0) + (k === 'security' ? mods.securityCost || 0 : 0) + (k === 'healthcare' ? mods.healthCost || 0 : 0));
@@ -187,6 +188,7 @@ export function buildCost(S, tag, prov, kind) {
   if (kind === 'mine') return Math.round(BUILD.mine.cost * bc * Math.max(0.4, 1 + (mods.mineCost || 0)));
   if (kind === 'institute') return BUILD.institute.cost;
   if (kind === 'airport') return BUILD.airport.cost;
+  if (kind === 'shipyard') return BUILD.shipyard.cost;
   if (kind === 'fort') return Math.round(BUILD.fort.cost * (1 + prov.fort * 0.5) * (1 + (C.fortCostMod || 0)));
   if (kind === 'infrastructure') return Math.round((4e6 + prov.pop * 1.5) * prov.infra * 0.6 * (1 + (mods.infraCost || 0)));
   if (kind === 'develop') return Math.round(7.5 * Math.max(prov.pop, 2e5) * prov.tier * 0.9 * (1 + (mods.devCost || 0)));
@@ -201,6 +203,7 @@ export function canBuild(S, tag, prov, kind, sub) {
   if (kind === 'mine') { if (prov.mine || queued.some(q => q.kind === 'mine')) return 'Already has a mine'; if (!Object.keys(prov.deposits).length) return 'No natural resources here'; }
   if (kind === 'infrastructure') { if (prov.infra >= 10 || queued.some(q => q.kind === 'infrastructure')) return prov.infra >= 10 ? 'Max level' : 'Already building'; }
   if (kind === 'develop') { if (prov.tier >= 8 + Math.round(countryMods(S, tag).devCap || 0) || queued.some(q => q.kind === 'develop')) return prov.tier >= 8 ? 'Max tier' : 'Already developing'; }
+  if (kind === 'shipyard') { if (prov.shipyard || queued.some(q => q.kind === 'shipyard')) return 'Already has a shipyard'; if (!(S.meta?.provinces[prov.id - 1].sea || []).length) return 'Needs a coastal province'; if ((C.stock.Steel || 0) < 5) return 'Needs 5 Steel'; }
   if (kind === 'airport') { if (prov.airport || queued.some(q => q.kind === 'airport')) return 'Already has an airport'; if (prov.pop < (C.doctrineAir === 'mass' ? 250000 : 500000)) return 'Needs 500K population'; }
   if (kind === 'fort') { if (prov.fort >= 5 || queued.some(q => q.kind === 'fort')) return prov.fort >= 5 ? 'Max level' : 'Already building'; if ((C.stock.Steel || 0) < 2) return 'Needs 2 Steel'; }
   if (kind === 'institute') { if (prov.institute || queued.some(q => q.kind === 'institute')) return 'Already has one'; if (prov.pop < 500000) return 'Needs 500K population'; }
@@ -211,7 +214,7 @@ export function canBuild(S, tag, prov, kind, sub) {
 export function startBuild(S, tag, prov, kind, sub) {
   const why = canBuild(S, tag, prov, kind, sub); if (why) return why;
   const C = S.countries[tag]; const cost = buildCost(S, tag, prov, kind);
-  C.treasury -= cost; if (kind === 'fort') C.stock.Steel -= 2;
+  C.treasury -= cost; if (kind === 'fort') C.stock.Steel -= 2; if (kind === 'shipyard') C.stock.Steel -= 5;
   const md = countryMods(S, tag); const speed = (1 + (prov.infra - 1) / 9 * 0.5) * Math.max(0.3, 1 + (md.buildSpeed || 0) + (kind === 'fort' ? md.fortSpeed || 0 : 0));
   C.queue.push({ prov: prov.id, kind, sub, days: Math.round(BUILD[kind].days / speed), total: Math.round(BUILD[kind].days / speed), cost });
   return null;
@@ -224,6 +227,7 @@ function finishBuild(S, tag, q) {
   if (q.kind === 'develop') p.tier = Math.min(10, p.tier + 1);
   if (q.kind === 'institute') p.institute = true;
   if (q.kind === 'airport') p.airport = true;
+  if (q.kind === 'shipyard') p.shipyard = true;
   if (q.kind === 'fort') p.fort = Math.min(5, p.fort + 1);
   if (tag === S.player) S.log.push({ t: S.time, msg: `${BUILD[q.kind].name}${q.sub ? ' (' + FACTORIES[q.sub].name + ')' : ''} completed` });
 }

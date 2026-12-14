@@ -128,7 +128,8 @@ function setupInput(canvas) {
 }
 function setHover(id, sx, sy) {
   const tip = $('#tip');
-  if (!id || id === G.meta.waste) { if (G.r.hover !== -1) { G.r.hover = -1; G.r.dirty = true; } tip.classList.add('hidden'); return; }
+  if (id >= 60000 && id < 65535 && G.S) { if (G.r.hover !== id) { G.r.hover = id; G.r.dirty = true; } const z = G.S.seaMap[id]; tip.innerHTML = `<b>${esc(z?.name || 'Sea')}</b><span>Sea zone</span>`; tip.style.left = (sx + 16) + 'px'; tip.style.top = (sy + 14) + 'px'; tip.classList.remove('hidden'); return; }
+  if (!id || id === G.meta.waste || id >= 60000) { if (G.r.hover !== -1) { G.r.hover = -1; G.r.dirty = true; } tip.classList.add('hidden'); return; }
   if (G.r.hover !== id) { G.r.hover = id; G.r.dirty = true; }
   const p = G.prov[id], c = G.countries[G.owner[id]];
   tip.innerHTML = `<b>${esc(p.name)}</b><span>${esc(c.name)}</span><span>${cap(p.terrain)} · Pop ${fmt(p.pop)}</span>`;
@@ -139,7 +140,7 @@ const cap = (s) => s[0].toUpperCase() + s.slice(1);
 
 function clickProvince(mx, my) {
   const id = G.r.pick(mx, my);
-  if (!id || id === G.meta.waste) { selectProvince(0); return; }
+  if (!id || id === G.meta.waste || id >= 60000) { selectProvince(0); return; }
   if (!G.player) { pickNation(G.owner[id]); return; }
   selectProvince(id);
 }

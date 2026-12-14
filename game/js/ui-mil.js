@@ -4,7 +4,7 @@ import { power, PERSONALITIES } from './ai.js';
 import { ownedProvinces, countryPop } from './sim.js';
 
 const $ = (s) => document.querySelector(s);
-export const sel = new Set();
+export const sel = new Set(); export const fsel = new Set();
 let open = null, pickObjective = null;
 
 export function initMilUI(G) {
@@ -15,7 +15,7 @@ export function initMilUI(G) {
     if (!G.S || e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
     const k = e.key.toLowerCase();
     if (k === 'm') toggle(G, 'military'); if (k === 'g') toggle(G, 'diplomacy');
-    if (k === 'escape' && sel.size) { sel.clear(); G.labelsDirty = true; }
+    if (k === 'escape' && (sel.size || fsel.size)) { sel.clear(); fsel.clear(); G.labelsDirty = true; }
     if (k === 'f' && sel.size) toggle(G, 'military', true);
   });
 }
@@ -45,8 +45,13 @@ function militaryHTML(G) {
   let h = `<div class="note">Recruit in: <b>${G.esc(G.prov[prov].name)}</b> (select one of your provinces to change). Manpower: <b>${G.fmt(C.manpower)}</b> · Fuel ${Math.round((C.fuel ?? 1) * 100)}% · Readiness ${Math.round((C.readiness ?? 1) * 100)}%</div><div class="builds">`;
   for (const [k, U] of Object.entries(MIL.UNITS)) { const c = MIL.recruitCost(S, tag, k, false); h += `<button class="bb" data-rec="${k}" title="${G.esc(`${U.men.toLocaleString()} ${k === 'tank' ? 'tanks' : k === 'artillery' || k === 'antiair' ? 'guns' : 'men'} · ${c.manpower.toLocaleString()} manpower · ${c.days} days · upkeep ${money(G, U.upkeep)}/5d${Object.keys(c.res).length ? ' · ' + Object.entries(c.res).map(([r, a]) => a + ' ' + r).join(', ') : ''}`)}">${U.icon} ${U.name}<small>${money(G, c.money)}</small></button>`; }
   for (const [k, A] of Object.entries(MIL.AIR)) { const c = MIL.recruitCost(S, tag, k, true, 5); h += `<button class="bb" data-air="${k}" title="${G.esc(`5 aircraft · needs an Airport · ${c.days} days · ${Object.entries(c.res).map(([r, a]) => a + ' ' + r).join(', ')}`)}">✈ 5 ${A.name}s<small>${money(G, c.money)}</small></button>`; }
+  h += `</div><h4>Navy</h4><div class="builds">`;
+  for (const [k, Sh] of Object.entries(MIL.SHIPS)) h += `<button class="bb" data-ship="${k}" title="${G.esc(`${Sh.manpower.toLocaleString()} manpower · ${Sh.days} days · upkeep ${money(G, Sh.upkeep)} + ${Sh.oil} Oil /5d${Sh.shipyard ? ' · needs a Shipyard' : ''}${Object.keys(Sh.res).length ? ' · ' + Object.entries(Sh.res).map(([r, a]) => a + ' ' + r).join(', ') : ''}`)}">⚓ ${Sh.name}<small>${money(G, Sh.cost)}</small></button>`;
   h += `</div>`;
-  if (C.recruits.length) h += `<h4>Training</h4>` + C.recruits.map(r => `<div class="qi"><span>${r.air ? r.count + ' ' + MIL.AIR[r.type].name + 's' : MIL.UNITS[r.type].name}</span><small>${G.esc(G.prov[r.prov].name)}</small><div class="bar"><i style="width:${Math.round(100 * (1 - r.days / r.total))}%"></i></div><small>${r.days} days</small></div>`).join('');
+  const myFleets = Object.values(S.fleets).filter(f => f.tag === tag);
+  if (myFleets.length) h += myFleets.map(f => `<div class="er link" data-fleet="${f.id}"><span>⚓ Fleet at ${G.esc(S.seaMap[f.at]?.name || '?')}${f.path.length ? ' (moving)' : ''}</span><b>${Object.entries(f.ships).filter(([k, n]) => n).map(([k, n]) => n + ' ' + MIL.SHIPS[k].name + (n > 1 ? 's' : '')).join(', ')}</b></div>`).join('');
+  if (fsel.size) h += `<div class="note">${fsel.size} fleet(s) selected — right-click a sea zone to move them.</div>`;
+  if (C.recruits.length) h += `<h4>Training</h4>` + C.recruits.map(r => `<div class="qi"><span>${r.ship ? r.count + ' ' + MIL.SHIPS[r.type].name : r.air ? r.count + ' ' + MIL.AIR[r.type].name + 's' : MIL.UNITS[r.type].name}</span><small>${G.esc(G.prov[r.prov].name)}</small><div class="bar"><i style="width:${Math.round(100 * (1 - r.days / r.total))}%"></i></div><small>${r.days} days</small></div>`).join('');
   // selection
   h += `<h4>Selected (${sel.size})</h4>`;
   if (sel.size) {
@@ -80,6 +85,8 @@ function bindMilitary(G) {
   const S = G.S, tag = G.player, C = S.countries[tag];
   const prov = G.sel && S.provinces[G.sel]?.controller === tag ? G.sel : S.capitals[tag];
   document.querySelectorAll('#mwin [data-rec]').forEach(b => b.onclick = () => { const e = MIL.recruit(S, tag, b.dataset.rec, prov, false); if (e) flash(b, e); else { refreshMil(G); G.updateTop(); } });
+  document.querySelectorAll('#mwin [data-ship]').forEach(b => b.onclick = () => { const e = MIL.recruitShip(S, tag, b.dataset.ship, prov, 1); if (e) flash(b, e); else { refreshMil(G); G.updateTop(); } });
+  document.querySelectorAll('#mwin [data-fleet]').forEach(b => b.onclick = () => { fsel.clear(); sel.clear(); fsel.add(+b.dataset.fleet); const f = S.fleets[b.dataset.fleet]; const [x, y] = MIL.nodeXY(S, f.at); G.cam.x = x; G.cam.y = y; G.r.dirty = true; G.labelsDirty = true; refreshMil(G); });
   document.querySelectorAll('#mwin [data-air]').forEach(b => b.onclick = () => { const e = MIL.recruit(S, tag, b.dataset.air, prov, true, 5); if (e) flash(b, e); else { refreshMil(G); G.updateTop(); } });
   $('#mk-front') && ($('#mk-front').onclick = () => { const en = $('#front-enemy').value; if (!en) return; MIL.createFront(S, tag, [...sel], en); sel.clear(); G.labelsDirty = true; refreshMil(G); });
   document.querySelectorAll('#mwin [data-off]').forEach(b => b.onclick = () => { const f = S.fronts[b.dataset.off]; if (!f) return; if (!MIL.atWar(S, tag, f.enemy)) return flash(b, 'Not at war'); f.offensive = !f.offensive; refreshMil(G); });
@@ -136,18 +143,19 @@ export function counterAt(G, sx, sy) { for (const c of (G._counters || [])) if (
 export function milLeftClick(G, sx, sy, shift) {
   const c = counterAt(G, sx, sy); if (!c) return false;
   if (c.tag !== G.player) return false;
-  if (!shift) sel.clear();
-  for (const id of c.ids) sel.add(id);
+  if (!shift) { sel.clear(); fsel.clear(); }
+  if (c.fleet) for (const id of c.ids) fsel.add(id); else for (const id of c.ids) sel.add(id);
   G.labelsDirty = true; refreshMil(G); return true;
 }
 export function boxSelect(G, x0, y0, x1, y1) {
-  sel.clear();
-  for (const c of (G._counters || [])) if (c.tag === G.player && c.x + c.w / 2 >= Math.min(x0, x1) && c.x + c.w / 2 <= Math.max(x0, x1) && c.y + c.h / 2 >= Math.min(y0, y1) && c.y + c.h / 2 <= Math.max(y0, y1)) for (const id of c.ids) sel.add(id);
+  sel.clear(); fsel.clear();
+  for (const c of (G._counters || [])) if (c.tag === G.player && !c.fleet && c.x + c.w / 2 >= Math.min(x0, x1) && c.x + c.w / 2 <= Math.max(x0, x1) && c.y + c.h / 2 >= Math.min(y0, y1) && c.y + c.h / 2 <= Math.max(y0, y1)) for (const id of c.ids) sel.add(id);
   G.labelsDirty = true; refreshMil(G);
 }
 export function milRightClick(G, prov) {
   const S = G.S; if (!S || !prov) return;
   if (pickObjective) { const f = S.fronts[pickObjective]; if (f) f.objective = prov; pickObjective = null; refreshMil(G); return; }
+  if (fsel.size && MIL.isSeaId(prov)) { if (!MIL.orderFleet(S, [...fsel], prov)) G.log('No sea route there'); G.labelsDirty = true; return; }
   if (!sel.size) return;
   const n = MIL.orderMove(S, [...sel].filter(id => S.units[id]), prov);
   if (!n) G.log('No route to that province (you need to be at war or have access)');
@@ -165,8 +173,8 @@ export function drawUnits(G, c, toScreen) {
   c.lineWidth = 2;
   for (const u of Object.values(S.units)) {
     if (!u.path.length || (u.tag !== G.player && z < 0.6)) continue;
-    const a = G.prov[u.prov], b = G.prov[u.path[0]]; if (!a || !b) continue;
-    const [x1, y1] = toScreen(a.x, a.y), [x2, y2] = toScreen(b.x, b.y);
+    const [ax, ay] = MIL.nodeXY(S, u.prov), [bx, by] = MIL.nodeXY(S, u.path[0]);
+    const [x1, y1] = toScreen(ax, ay), [x2, y2] = toScreen(bx, by);
     const t = Math.min(1, u.prog / Math.max(1, MIL.travelHours(S, u, u.prov, u.path[0])));
     c.strokeStyle = u.tag === G.player ? (sel.has(u.id) ? 'rgba(120,230,120,.95)' : 'rgba(120,200,120,.6)') : 'rgba(230,90,80,.55)';
     c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2); c.stroke();
@@ -184,7 +192,7 @@ export function drawUnits(G, c, toScreen) {
   for (const k in groups) { const g = groups[k]; (perProv[g.prov] = perProv[g.prov] || []).push(g); }
   c.font = '600 11px Inter, Segoe UI, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
   for (const pid in perProv) {
-    const list = perProv[pid]; const p = G.prov[pid]; const [px, py] = toScreen(p.x, p.y);
+    const list = perProv[pid]; const [qx, qy] = MIL.nodeXY(S, +pid); const [px, py] = toScreen(qx, qy);
     if (px < -60 || py < -40 || px > innerWidth + 60 || py > innerHeight + 40) continue;
     list.forEach((g, i) => {
       const w = 34, h = 20, x = px - w / 2 + (i - (list.length - 1) / 2) * (w + 3), y = py + 6;
@@ -202,4 +210,22 @@ export function drawUnits(G, c, toScreen) {
       G._counters.push({ x, y, w, h, tag: g.tag, ids: g.us.map(u => u.id), prov: +pid });
     });
   }
+  // fleets
+  const fz = {};
+  for (const f of Object.values(S.fleets || {})) (fz[f.at] = fz[f.at] || []).push(f);
+  for (const z in fz) {
+    const [qx, qy] = MIL.nodeXY(S, +z); const [px, py] = toScreen(qx, qy);
+    if (px < -60 || py < -40 || px > innerWidth + 60 || py > innerHeight + 40) continue;
+    fz[z].forEach((f, i) => {
+      const n = Object.values(f.ships).reduce((a, b) => a + b, 0); if (!n) return;
+      const w = 34, h = 18, x = px - w / 2 + (i - (fz[z].length - 1) / 2) * (w + 3), y = py - 9;
+      const col = G.countries[f.tag].color; const isSel = fsel.has(f.id);
+      c.fillStyle = `rgb(${col})`; c.fillRect(x, y, w, h); c.fillStyle = 'rgba(10,20,40,.85)'; c.fillRect(x + 7, y + 2, w - 9, h - 4);
+      c.lineWidth = isSel ? 2.5 : 1; c.strokeStyle = isSel ? '#9cff8a' : f.tag === G.player ? '#f2e6c8' : '#111'; c.strokeRect(x, y, w, h);
+      c.fillStyle = '#cfe6ff'; c.fillText('⚓' + n, x + 7 + (w - 9) / 2, y + h / 2 + 1);
+      if (f.path.length && (f.tag === G.player || z > 0.6)) { const [bx, by] = toScreen(...MIL.nodeXY(S, f.path[f.path.length - 1])); c.strokeStyle = 'rgba(140,200,255,.6)'; c.setLineDash([5, 4]); c.beginPath(); c.moveTo(px, py); c.lineTo(bx, by); c.stroke(); c.setLineDash([]); }
+      G._counters.push({ x, y, w, h, tag: f.tag, ids: [f.id], prov: +z, fleet: true });
+    });
+  }
+  if (S.navalBattles) for (const z in S.navalBattles) { if (S.time - S.navalBattles[z] > 3 * 3600e3) { delete S.navalBattles[z]; continue; } const [qx, qy] = MIL.nodeXY(S, +z); const [px, py] = toScreen(qx, qy); c.font = '16px sans-serif'; c.fillStyle = '#9fd0ff'; c.strokeStyle = '#000'; c.lineWidth = 3; c.strokeText('💥', px, py - 22); c.fillText('💥', px, py - 22); }
 }

@@ -19,6 +19,19 @@ export const AIR = {
   attacker: { name: 'Attacker', cost: 8.5e6, upkeep: 54000, oil: 0.5, days: 45, res: { 'Aircraft Parts': 1 }, range: 3, air: 3, ground: 4, manpower: 1500 },
   bomber: { name: 'Bomber', cost: 22.5e6, upkeep: 90000, oil: 1, days: 90, res: { 'Aircraft Parts': 2 }, range: 7, air: 2, ground: 1.5, bomb: 1 },
 };
+export const SHIPS = {
+  frigate: { name: 'Frigate', cost: 4e6, manpower: 2500, upkeep: 54000, oil: 0.15, days: 18, res: {}, atk: 4, hp: 10, asw: 4, speed: 30 },
+  destroyer: { name: 'Destroyer', cost: 20e6, manpower: 7500, upkeep: 250000, oil: 2, days: 32, res: {}, atk: 12, hp: 30, asw: 8, speed: 32 },
+  submarine: { name: 'Submarine', cost: 30e6, manpower: 5000, upkeep: 340000, oil: 0.5, days: 30, res: {}, atk: 22, hp: 14, asw: 0, speed: 22, sub: true },
+  battleship: { name: 'Battleship', cost: 75e6, manpower: 12500, upkeep: 1615000, oil: 8, days: 60, res: { Steel: 10 }, atk: 45, hp: 140, asw: 1, speed: 24, shipyard: true, bombard: 0.06 },
+  carrier: { name: 'Aircraft Carrier', cost: 150e6, manpower: 15000, upkeep: 4200000, oil: 30, days: 120, res: { Steel: 10, 'Aircraft Parts': 10 }, atk: 36, hp: 120, asw: 3, speed: 26, shipyard: true, bombard: 0.05 },
+};
+export const isSeaId = (id) => id >= 60000;
+export function nodeXY(S, id) { if (isSeaId(id)) { const z = S.seaMap[id]; return z ? [z.x, z.y] : [0, 0]; } const p = S.meta.provinces[id - 1]; return [p.x, p.y]; }
+export function neighbors(S, id) {
+  if (isSeaId(id)) { const z = S.seaMap[id]; return z ? z.nb : []; }
+  const p = S.meta.provinces[id - 1]; return p._nb || (p._nb = [...p.adj, ...(p.sea || []).map(z => 60000 + z)]);
+}
 export const LAND_DOCTRINES = {
   none: { name: 'None', mods: {} },
   static: { name: 'Static Lines', desc: 'Defense, entrenchment and fortifications', mods: { groundDef: 0.15, artAtk: 0.1, entrench: 0.25, fortCost: -0.2, manpower: 0.05, stability: 3, mpGain: 0.1, atkVsEntrenched: -0.15 } },
@@ -42,13 +55,18 @@ export function rank(xp) {
 export function attachMeta(S, meta) {
   Object.defineProperty(S, 'meta', { value: meta, enumerable: false, writable: true, configurable: true });
   S.capitals = Object.fromEntries(meta.countries.map(c => [c.tag, c.capital]));
+  const seaMap = {}; const base = meta.seaBase || 60000;
+  for (const z of (meta.seaZones || [])) seaMap[base + z.id] = { ...z, id: base + z.id, coast: [], nb: z.adj.map(a => base + a) };
+  for (const p of meta.provinces) for (const z of (p.sea || [])) { const Z = seaMap[base + z]; if (Z) { Z.coast.push(p.id); Z.nb.push(p.id); } }
+  Object.defineProperty(S, 'seaMap', { value: seaMap, enumerable: false, writable: true, configurable: true });
+  S.fleets = S.fleets || {};
   Object.defineProperty(S, 'cmap', { value: Object.fromEntries(meta.countries.map(c => [c.tag, c])), enumerable: false, writable: true, configurable: true });
   for (const id in (S.provinces || {})) if (!S.provinces[id].origin) S.provinces[id].origin = meta.provinces[id - 1].tag;
   for (const t in (S.countries || {})) { const C = S.countries[t]; if (C.displayName && S.cmap[t]) { S.cmap[t].name = C.displayName; S.cmap[t].color = C.displayColor; } }
 }
 export function initMilitary(S, meta) {
   attachMeta(S, meta);
-  S.units = {}; S.air = {}; S.nextId = 1; S.battles = {}; S.wars = []; S.justify = []; S.fronts = {}; S.relations = {};
+  S.units = {}; S.air = {}; S.fleets = {}; S.nextId = 1; S.battles = {}; S.wars = []; S.justify = []; S.fronts = {}; S.relations = {};
   S.alliances = {
     NATO: ['ALB', 'BEL', 'BGR', 'HRV', 'CZE', 'DNK', 'EST', 'FRA', 'DEU', 'GRC', 'HUN', 'ISL', 'ITA', 'LVA', 'LTU', 'LUX', 'MNE', 'NLD', 'NOR', 'POL', 'PRT', 'ROU', 'SVK', 'SVN', 'ESP', 'TUR', 'GBR'],
     CSTO: ['RUS', 'BLR', 'ARM'],
@@ -72,6 +90,12 @@ export function initMilitary(S, meta) {
       addUnit(S, tag, type, p.id);
     }
     if (pop > 5e6) addAir(S, tag, 'fighter', cap, Math.min(60, Math.round(pop / 1.2e6)));
+    const NAVY = { GBR: { destroyer: 3, frigate: 6, submarine: 2 }, FRA: { destroyer: 2, frigate: 6, submarine: 2 }, ITA: { destroyer: 2, frigate: 6, submarine: 2 }, RUS: { destroyer: 2, frigate: 4, submarine: 3 },
+      TUR: { frigate: 8, submarine: 3 }, ESP: { frigate: 5, submarine: 1 }, GRC: { frigate: 6, submarine: 2 }, DEU: { frigate: 5, submarine: 2 }, EGY: { frigate: 4, submarine: 2 }, DZA: { frigate: 3, submarine: 1 },
+      NLD: { frigate: 4, submarine: 1 }, NOR: { frigate: 3, submarine: 2 }, SWE: { frigate: 3, submarine: 2 }, POL: { frigate: 1, submarine: 1 }, ISR: { frigate: 2, submarine: 2 }, PRT: { frigate: 3 }, DNK: { frigate: 3 }, UKR: { frigate: 1 } };
+    const nv = NAVY[tag];
+    if (nv) { let navyUp = 0; for (const k in nv) navyUp += SHIPS[k].upkeep * nv[k]; if (navyUp > tax * 0.15) { const f = tax * 0.15 / navyUp; for (const k in nv) nv[k] = Math.floor(nv[k] * f); } }
+    if (nv && Object.values(nv).some(x => x > 0)) { const port = [S.provinces[cap], ...sorted].find(p => (meta.provinces[p.id - 1].sea || []).length); if (port) { const f = addFleet(S, tag, 60000 + meta.provinces[port.id - 1].sea[0]); for (const k in nv) f.ships[k] = nv[k]; S.provinces[port.id].shipyard = true; } }
     if (pop > 30e6) addAir(S, tag, 'attacker', cap, Math.round(pop / 4e6));
   }
 }
@@ -82,6 +106,8 @@ export function addUnit(S, tag, type, prov) {
   S.units[id] = { id, tag, type, prov, str: 1, org: 1, xp, path: [], prog: 0, ent: 0, siege: 0, front: null };
   return S.units[id];
 }
+export function addFleet(S, tag, at) { const id = S.nextId++; S.fleets[id] = { id, tag, at, ships: {}, dmg: {}, path: [], prog: 0 }; return S.fleets[id]; }
+export function fleetPower(S, f) { const C = S.countries[f.tag]; const m = 1 + ((C.milMods || {}).navalAtk || 0); let a = 0, hp = 0; for (const k in f.ships) { a += SHIPS[k].atk * f.ships[k] * m; hp += SHIPS[k].hp * f.ships[k]; } return { atk: a, hp }; }
 export function addAir(S, tag, type, base, count) {
   const ex = Object.values(S.air).find(a => a.tag === tag && a.type === type && a.base === base);
   if (ex) { ex.count += count; return ex; }
@@ -92,7 +118,7 @@ export function addAir(S, tag, type, base, count) {
 export function atWar(S, a, b) { if (a === b) return false; for (const w of S.wars) if ((w.att.includes(a) && w.def.includes(b)) || (w.att.includes(b) && w.def.includes(a))) return true; return false; }
 export function allies(S, a) { const out = new Set(); for (const k in S.alliances) if (S.alliances[k].includes(a)) for (const t of S.alliances[k]) if (t !== a) out.add(t); for (const w of S.wars) { if (w.att.includes(a)) w.att.forEach(t => t !== a && out.add(t)); if (w.def.includes(a)) w.def.forEach(t => t !== a && out.add(t)); } return out; }
 function friendly(S, a, b) { if (a === b) return true; for (const w of S.wars) if ((w.att.includes(a) && w.att.includes(b)) || (w.def.includes(a) && w.def.includes(b))) return true; return false; }
-export function canEnter(S, tag, prov) { const c = S.provinces[prov].controller; return c === tag || friendly(S, tag, c) || atWar(S, tag, c); }
+export function canEnter(S, tag, prov) { if (isSeaId(prov)) return true; const c = S.provinces[prov].controller; return c === tag || friendly(S, tag, c) || atWar(S, tag, c); }
 export function justifyDays(S, target, tag) { const p = countryPop(S, target); const m = (tag && S.countries[tag]._mods) || {}; return Math.max(5, Math.round((20 + Math.min(55, Math.sqrt(p / 1e6) * 6)) * Math.max(0.1, 1 + (m.justifyTime || 0)))); }
 export function startJustify(S, tag, target, kind = 'Conquest') {
   if (S.justify.some(j => j.tag === tag && j.target === target)) return 'Already justifying';
@@ -126,20 +152,31 @@ export function endWar(S, w, winner, meta, log) {
   S.wars = S.wars.filter(x => x !== w);
   for (const t of [...w.att, ...w.def]) {
     const C = S.countries[t]; C.atWar = S.wars.some(x => x.att.includes(t) || x.def.includes(t));
-    if (!ownedProvinces(S, t).length) { C.alive = false; for (const u of Object.values(S.units)) if (u.tag === t) delete S.units[u.id]; for (const a of Object.values(S.air)) if (a.tag === t) delete S.air[a.id]; }
+    if (!ownedProvinces(S, t).length) { C.alive = false; for (const u of Object.values(S.units)) if (u.tag === t) delete S.units[u.id]; for (const a of Object.values(S.air)) if (a.tag === t) delete S.air[a.id]; for (const f of Object.values(S.fleets)) if (f.tag === t) delete S.fleets[f.id]; }
     if (!C.atWar) C.warExhaustion = Math.max(0, C.warExhaustion * 0.5);
   }
   // units standing in foreign territory go home
-  for (const u of Object.values(S.units)) { const c = S.provinces[u.prov].controller; if (c !== u.tag && !friendly(S, u.tag, c)) { const home = nearestOwn(S, u.tag, u.prov); if (home) { u.prov = home; u.path = []; } } }
+  for (const u of Object.values(S.units)) { const c = isSeaId(u.prov) ? null : S.provinces[u.prov].controller; if (c !== u.tag && !friendly(S, u.tag, c)) { const home = nearestOwn(S, u.tag, u.prov); if (home) { u.prov = home; u.path = []; u.battle = null; } else delete S.units[u.id]; } }
   for (const k in S.battles) delete S.battles[k];
   log && log(winner ? `Peace: ${winSide.join(', ')} won the war against ${loserSide.join(', ')}` : `White peace between ${w.att[0]} and ${w.def[0]}`);
 }
-function nearestOwn(S, tag, from) { const seen = new Set([from]); let q = [from]; while (q.length) { const n = []; for (const id of q) { if (S.provinces[id].controller === tag) return id; for (const a of S.meta.provinces[id - 1].adj) if (!seen.has(a)) { seen.add(a); n.push(a); } } q = n; } return null; }
+function nearestOwn(S, tag, from) { const seen = new Set([from]); let q = [from]; let it = 0; while (q.length && it++ < 400) { const n = []; for (const id of q) { if (!isSeaId(id) && S.provinces[id].controller === tag) return id; for (const a of neighbors(S, id)) if (!seen.has(a)) { seen.add(a); n.push(a); } } q = n; } return null; }
+function seaDanger(S, tag, zone) {
+  let mine = 0, theirs = 0;
+  for (const f of Object.values(S.fleets)) if (f.at === zone) { const p = fleetPower(S, f).atk; if (f.tag === tag || friendly(S, tag, f.tag)) mine += p; else if (atWar(S, tag, f.tag)) theirs += p; }
+  return theirs > mine ? Math.min(1, (theirs - mine) / (theirs + 10)) : 0;
+}
 
 // ---------- movement ----------
 const KM_PER_PX = (y, meta) => { const lat = 2 * Math.atan(Math.exp(Math.log(Math.tan(Math.PI / 4 + meta.lat1 * Math.PI / 360)) - y / meta.height * (Math.log(Math.tan(Math.PI / 4 + meta.lat1 * Math.PI / 360)) - Math.log(Math.tan(Math.PI / 4 + meta.lat0 * Math.PI / 360))))) - Math.PI / 2; return 111.32 * Math.cos(lat) * (meta.lon1 - meta.lon0) / meta.width; };
 export function travelHours(S, u, from, to) {
-  const m = S.meta, a = m.provinces[from - 1], b = m.provinces[to - 1];
+  const m = S.meta;
+  if (isSeaId(from) || isSeaId(to)) {
+    const [ax, ay] = nodeXY(S, from), [bx, by] = nodeXY(S, to);
+    const dist = Math.hypot(ax - bx, ay - by) * KM_PER_PX((ay + by) / 2, m);
+    return Math.max(4, dist / 16) + (isSeaId(from) !== isSeaId(to) ? 14 : 0);
+  }
+  const a = m.provinces[from - 1], b = m.provinces[to - 1];
   const dist = Math.hypot(a.x - b.x, a.y - b.y) * KM_PER_PX((a.y + b.y) / 2, m);
   const C = S.countries[u.tag]; const dm = LAND_DOCTRINES[C.doctrine || 'none'].mods;
   let spd = UNITS[u.type].speed * (u.type === 'tank' ? 1 + (dm.tankSpeed || 0) : 1);
@@ -152,12 +189,12 @@ export function findPath(S, u, target) {
   while (open.length) {
     open.sort((a, b) => a[0] - b[0]); const [d, cur] = open.shift();
     if (cur === target) break; if (d > (dist.get(cur) ?? 1e9)) continue;
-    for (const nb of m.provinces[cur - 1].adj) {
+    for (const nb of neighbors(S, cur)) {
       if (!canEnter(S, u.tag, nb)) continue;
-      const nd = d + travelHours(S, u, cur, nb) + (S.provinces[nb].controller !== u.tag && atWar(S, u.tag, S.provinces[nb].controller) ? 30 : 0);
+      const nd = d + travelHours(S, u, cur, nb) + (!isSeaId(nb) && S.provinces[nb].controller !== u.tag && atWar(S, u.tag, S.provinces[nb].controller) ? 30 : 0) + (isSeaId(nb) ? 8 : 0);
       if (nd < (dist.get(nb) ?? 1e9)) { dist.set(nb, nd); prev.set(nb, cur); open.push([nd, nb]); }
     }
-    if (open.length > 4000) break;
+    if (open.length > 6000) break;
   }
   if (!prev.has(target)) return null;
   const path = []; let c = target; while (c !== u.prov) { path.unshift(c); c = prev.get(c); }
@@ -229,7 +266,9 @@ export function battleStep(S, b, log) {
   const flank = 1 + 0.1 * (dirs - 1);
   const cas = airSupport(S, A[0].tag, prov, defTag);
   const casD = airSupport(S, defTag, prov, A[0].tag);
-  const river = b.river ? 0.75 : 1;
+  const river = (b.river ? 0.75 : 1) * (b.amph && A.some(u => isSeaId(u.prov)) ? 0.5 : 1);
+  let bomb = 0; for (const z of (S.meta.provinces[prov - 1].sea || [])) for (const f of Object.values(S.fleets)) if (f.at === 60000 + z && f.tag === A[0].tag) for (const k in f.ships) bomb += (SHIPS[k].bombard || 0) * f.ships[k];
+  sa.soft *= 1 + Math.min(0.3, bomb); sa.hard *= 1 + Math.min(0.3, bomb);
   sa.soft *= flank * river * (1 + cas); sa.hard *= flank * river * (1 + cas);
   sd.soft *= 1 + casD; sd.hard *= 1 + casD;
   const hitD = hits(sa, sd.def, sd) * (sa.pierce < sd.armor ? 0.5 : 1) * (sd.pierce < sa.armor ? 1 : 1);
@@ -291,6 +330,11 @@ export function hourly(S, log) {
   for (const id in S.units) {
     const u = S.units[id]; if (!u) continue;
     if (u.battle) continue;
+    if (isSeaId(u.prov)) { // at sea: transports are vulnerable to enemy fleets
+      const danger = seaDanger(S, u.tag, u.prov);
+      if (danger > 0) { u.str = Math.max(0, u.str - 0.03 * danger); u.org = Math.max(0, u.org - 0.05); if (u.str <= 0.02) { delete S.units[u.id]; log && log(`A ${UNITS[u.type].name} division of ${u.tag} was sunk at sea`, u.tag); continue; } }
+      if (!u.path.length) { const home = nearestOwn(S, u.tag, u.prov); if (home) { const p = findPath(S, u, home); if (p) u.path = p; } }
+    }
     if (u.siege > 0) {
       u.siege--;
       const P = S.provinces[u.prov];
@@ -301,19 +345,20 @@ export function hourly(S, log) {
     if (!u.path.length) { u.ent = Math.min(1, u.ent + 1 / 120); u.org = Math.min(1, u.org + 0.004); continue; }
     const next = u.path[0];
     if (!canEnter(S, u.tag, next)) { u.path = []; continue; }
-    const nc = S.provinces[next].controller;
+    const nc = isSeaId(next) ? null : S.provinces[next].controller;
     const there = byProv.get(next) || [];
-    if (there.some(o => atWar(S, u.tag, o.tag))) {
+    if (!isSeaId(next) && there.some(o => atWar(S, u.tag, o.tag))) {
       // attack: join or create battle
       if (UNITS[u.type].defensive) { u.path = []; continue; }
-      const b = S.battles[next] || (S.battles[next] = { prov: next, att: [], start: S.time, hours: 0, river: false });
+      const b = S.battles[next] || (S.battles[next] = { prov: next, att: [], start: S.time, hours: 0, river: false, amph: false });
+      if (isSeaId(u.prov)) b.amph = true;
       if (!b.att.includes(u.id)) b.att.push(u.id); u.battle = next; u.ent = 0; continue;
     }
     u.prog += 1;
     const need = travelHours(S, u, u.prov, next);
     if (u.prog >= need) {
       u.prov = next; u.path.shift(); u.prog = 0; u.ent = 0;
-      if (atWar(S, u.tag, nc)) { // occupy
+      if (nc && atWar(S, u.tag, nc)) { // occupy
         const P = S.provinces[next];
         u.siege = Math.round(4 + Math.min(72, P.pop / 120000) + P.fort * 24);
         u.path = [];
@@ -321,6 +366,53 @@ export function hourly(S, log) {
     }
   }
   for (const k in S.battles) battleStep(S, S.battles[k], log);
+  fleetsHourly(S, log);
+}
+function fleetsHourly(S, log) {
+  const byZone = {};
+  for (const f of Object.values(S.fleets)) {
+    if (!Object.values(f.ships).some(n => n > 0)) { delete S.fleets[f.id]; continue; }
+    if (f.path.length) {
+      const next = f.path[0]; f.prog += 1;
+      const [ax, ay] = nodeXY(S, f.at), [bx, by] = nodeXY(S, next);
+      const spd = Math.min(...Object.keys(f.ships).filter(k => f.ships[k] > 0).map(k => SHIPS[k].speed));
+      if (f.prog >= Math.max(3, Math.hypot(ax - bx, ay - by) * KM_PER_PX((ay + by) / 2, S.meta) / spd)) { f.at = next; f.path.shift(); f.prog = 0; }
+    }
+    (byZone[f.at] = byZone[f.at] || []).push(f);
+  }
+  for (const z in byZone) {
+    const fs = byZone[z]; if (fs.length < 2) continue;
+    for (const a of fs) for (const b of fs) {
+      if (a === b || !atWar(S, a.tag, b.tag)) continue;
+      const pa = fleetPower(S, a); const pb = fleetPower(S, b); if (pb.hp <= 0) continue;
+      let dmg = pa.atk * 0.03; // damage dealt by a to b this hour, spread by hull points
+      for (const k in b.ships) { if (!b.ships[k]) continue; const share = SHIPS[k].hp * b.ships[k] / pb.hp; b.dmg[k] = (b.dmg[k] || 0) + dmg * share * (SHIPS[k].sub ? 0.6 : 1); while (b.ships[k] > 0 && b.dmg[k] >= SHIPS[k].hp) { b.dmg[k] -= SHIPS[k].hp; b.ships[k]--; S.countries[b.tag].warExhaustion += 0.3; if (b.tag === S.player || a.tag === S.player) log && log(`${b.tag} lost a ${SHIPS[k].name} in ${S.seaMap[z]?.name || 'battle'}`, b.tag === S.player ? b.tag : null); } }
+      S.navalBattles = S.navalBattles || {}; S.navalBattles[z] = S.time;
+    }
+  }
+}
+export function orderFleet(S, ids, target) {
+  let ok = 0;
+  for (const id of ids) {
+    const f = S.fleets[id]; if (!f) continue;
+    const dist = new Map([[f.at, 0]]), prev = new Map(), open = [[0, f.at]];
+    while (open.length) { open.sort((a, b) => a[0] - b[0]); const [d, cur] = open.shift(); if (cur === target) break; for (const nb of (S.seaMap[cur]?.nb || []).filter(isSeaId)) { const [ax, ay] = nodeXY(S, cur), [bx, by] = nodeXY(S, nb); const nd = d + Math.hypot(ax - bx, ay - by); if (nd < (dist.get(nb) ?? 1e12)) { dist.set(nb, nd); prev.set(nb, cur); open.push([nd, nb]); } } if (open.length > 3000) break; }
+    if (!prev.has(target)) continue;
+    const path = []; let c = target; while (c !== f.at) { path.unshift(c); c = prev.get(c); }
+    f.path = path; f.prog = 0; ok++;
+  }
+  return ok;
+}
+export function blockadeUpdate(S) {
+  // a coastal province is blockaded when enemies dominate every sea zone next to it
+  const power = {};
+  for (const f of Object.values(S.fleets)) { const p = fleetPower(S, f).atk; (power[f.at] = power[f.at] || {})[f.tag] = ((power[f.at] || {})[f.tag] || 0) + p; }
+  for (const id in S.provinces) {
+    const P = S.provinces[id]; const zs = S.meta.provinces[id - 1].sea || []; if (!zs.length) { P.blockaded = false; continue; }
+    let all = true;
+    for (const z of zs) { const pw = power[60000 + z] || {}; let mine = 0, en = 0; for (const t in pw) { if (t === P.controller || friendly(S, t, P.controller)) mine += pw[t]; else if (atWar(S, t, P.controller)) en += pw[t]; } if (!(en > mine && en > 0)) { all = false; break; } }
+    P.blockaded = all;
+  }
 }
 function warLeaderFor(S, tag, enemyOwner) { // occupier is the unit's own country unless liberating an ally's land
   const P = null; if (friendly(S, tag, enemyOwner)) return enemyOwner; return tag;
@@ -343,16 +435,19 @@ export function daily(S, log) {
     for (const r of C.recruits) r.days--;
     for (const r of C.recruits.filter(r => r.days <= 0)) {
       const P = S.provinces[r.prov]; const at = P.controller === tag ? r.prov : (S.capitals[tag] || r.prov);
+      if (r.ship) { const zs = S.meta.provinces[r.prov - 1].sea || []; if (zs.length) { const zone = 60000 + zs[0]; let f = Object.values(S.fleets).find(x => x.tag === tag && x.at === zone && !x.path.length); if (!f) f = addFleet(S, tag, zone); f.ships[r.type] = (f.ships[r.type] || 0) + r.count; } if (tag === S.player) log(`${r.count} ${SHIPS[r.type].name}${r.count > 1 ? 's' : ''} launched`); continue; }
       if (r.air) addAir(S, tag, r.type, at, r.count); else addUnit(S, tag, r.type, at);
       if (tag === S.player) log(`${r.air ? r.count + ' ' + AIR[r.type].name + 's' : UNITS[r.type].name + ' division'} ready`);
     }
     C.recruits = C.recruits.filter(r => r.days > 0);
   }
   rebuildAirCache(S);
+  blockadeUpdate(S);
   // supply, reinforcement, attrition
   const sup = supplied(S);
   for (const u of Object.values(S.units)) {
     const C = S.countries[u.tag]; const U = UNITS[u.type];
+    if (isSeaId(u.prov)) { u.supplied = true; continue; }
     const ok = sup[u.tag]?.has(u.prov) || S.provinces[u.prov].controller === u.tag;
     u.supplied = ok;
     if (ok) {
@@ -426,7 +521,8 @@ function frontLogic(S, f, force) {
   const idle = f.units.map(id => S.units[id]).filter(u => !u.battle && !u.siege && (!u.path.length) && !border.includes(u.prov));
   for (const u of idle) {
     let bi = -1, best = -1e9;
-    border.forEach((b, i) => { const need = want[i] - (assigned[b] || 0); const d = Math.hypot(meta.provinces[b - 1].x - meta.provinces[u.prov - 1].x, meta.provinces[b - 1].y - meta.provinces[u.prov - 1].y); const sc = need * 200 - d; if (sc > best) { best = sc; bi = i; } });
+    const [ux, uy] = nodeXY(S, u.prov);
+    border.forEach((b, i) => { const need = want[i] - (assigned[b] || 0); const d = Math.hypot(meta.provinces[b - 1].x - ux, meta.provinces[b - 1].y - uy); const sc = need * 200 - d; if (sc > best) { best = sc; bi = i; } });
     if (bi >= 0) { const p = findPath(S, u, border[bi]); if (p) { u.path = p; assigned[border[bi]] = (assigned[border[bi]] || 0) + 1; } }
   }
   if (!f.offensive || !atWar(S, f.tag, f.enemy)) return;
@@ -463,6 +559,18 @@ export function recruitCost(S, tag, type, air, count = 1) {
   days = Math.max(2, Math.round(days * (1 + (dm.recruitTime || 0))));
   return { money: money * count, manpower: mp * count, res: Object.fromEntries(Object.entries(U.res).map(([r, a]) => [r, a * count])), days };
 }
+export function recruitShip(S, tag, type, prov, count = 1) {
+  const C = S.countries[tag]; const P = S.provinces[prov]; const Sh = SHIPS[type];
+  if (!P || P.controller !== tag) return 'Choose one of your coastal provinces';
+  if (!(S.meta.provinces[prov - 1].sea || []).length) return 'Ships need a coastal province';
+  if (Sh.shipyard && !P.shipyard) return 'Needs a Shipyard in this province';
+  const money = Sh.cost * count, mp = Sh.manpower * count;
+  if (C.treasury < money) return 'Not enough money'; if (C.manpower < mp) return 'Not enough manpower';
+  for (const r in Sh.res) if ((C.stock[r] || 0) < Sh.res[r] * count) return `Needs ${Sh.res[r] * count} ${r}`;
+  C.treasury -= money; C.manpower -= mp; for (const r in Sh.res) C.stock[r] -= Sh.res[r] * count;
+  C.recruits.push({ type, prov, days: Sh.days, total: Sh.days, ship: true, count });
+  return null;
+}
 export function recruit(S, tag, type, prov, air, count = 1) {
   const C = S.countries[tag]; const P = S.provinces[prov];
   if (!P || P.controller !== tag) return 'Choose one of your controlled provinces';
@@ -480,5 +588,6 @@ export function upkeep(S, tag) {
   let money = 0, oil = 0;
   for (const u of Object.values(S.units)) if (u.tag === tag) { const U = UNITS[u.type]; let m = U.upkeep; if (u.type === 'infantry') m *= 1 + (dm.infUpkeep || 0); if (u.type === 'tank') m *= 1 + (dm.tankUpkeep || 0); money += m; oil += U.oil; }
   for (const a of Object.values(S.air)) if (a.tag === tag) { money += AIR[a.type].upkeep * a.count; oil += AIR[a.type].oil * a.count; }
+  for (const f of Object.values(S.fleets || {})) if (f.tag === tag) for (const k in f.ships) { money += SHIPS[k].upkeep * f.ships[k]; oil += SHIPS[k].oil * f.ships[k]; }
   return { money, oil };
 }

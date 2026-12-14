@@ -7,6 +7,7 @@ uniform sampler2D uId, uRelief, uFill, uCtrl;
 uniform vec2 uMap, uView, uCenter; uniform float uZoom;
 uniform float uHover, uSel; uniform int uMode;
 out vec4 o;
+bool isSea(float i){ return i < .5 || (i > 59999.5 && i < 65534.5); }
 float pid(vec2 m){ vec4 t = texture(uId, m / uMap); return floor(t.r*255.+.5) + floor(t.g*255.+.5)*256.; }
 vec4 fill(float id){ float i = id; return texelFetch(uFill, ivec2(int(mod(i,64.)), int(floor(i/64.))), 0); }
 void main(){
@@ -17,7 +18,7 @@ void main(){
   vec3 rel = texture(uRelief, m / uMap).rgb;
   float shade = rel.r;
   vec3 c;
-  if (id < .5) {                      // sea
+  if (isSea(id)) {                      // sea
     c = mix(vec3(.62,.77,.87), vec3(.36,.53,.71), clamp(rel.g*1.2,0.,1.));
     c *= .93 + .14*shade;
   } else if (id > 65534.5) {           // non playable land
@@ -35,22 +36,24 @@ void main(){
     if (abs(id-uHover) < .5) c = mix(c, vec3(1.), .22);
     if (abs(id-uSel) < .5) c = mix(c, vec3(1.,.95,.6), .30);
   }
+  if (isSea(id) && id > .5) { if (abs(id-uHover) < .5) c = mix(c, vec3(1.), .12); if (abs(id-uSel) < .5) c = mix(c, vec3(1.,.95,.6), .22); }
   // borders
-  if (id > .5) {
+  if (!isSea(id)) {
     float px = max(1., .8/uZoom);
     float a = pid(m+vec2(px,0.)), b = pid(m-vec2(px,0.)), cc = pid(m+vec2(0.,px)), d = pid(m-vec2(0.,px));
     bool pb = a!=id || b!=id || cc!=id || d!=id;
     if (pb && id < 65534.5) {
       float own = fill(id).a;
       bool cb = false;
-      for (int k=0;k<4;k++){ float n = k==0?a:k==1?b:k==2?cc:d; if (n!=id){ if (n<.5 || n>65534.5) cb = true; else if (abs(fill(n).a-own)>.001) cb = true; } }
+      for (int k=0;k<4;k++){ float n = k==0?a:k==1?b:k==2?cc:d; if (n!=id){ if (isSea(n) || n>65534.5) cb = true; else if (abs(fill(n).a-own)>.001) cb = true; } }
       if (cb) c *= .38; else if (uZoom > .35) c *= mix(1., .80, smoothstep(.35,.9,uZoom));
     } else if (pb) c *= .85;
     if (abs(id-uSel) < .5 && pb) c = vec3(1.,.9,.4);
   } else {
     float px = max(1., .8/uZoom);
-    float a = pid(m+vec2(px,0.)) + pid(m-vec2(px,0.)) + pid(m+vec2(0.,px)) + pid(m-vec2(0.,px));
-    if (a > .5) c *= .55;   // coastline
+    float a = pid(m+vec2(px,0.)), b = pid(m-vec2(px,0.)), cc = pid(m+vec2(0.,px)), d = pid(m-vec2(0.,px));
+    if (!isSea(a) || !isSea(b) || !isSea(cc) || !isSea(d)) c *= .55;   // coastline
+    else if ((a!=id || b!=id || cc!=id || d!=id) && uZoom > .45) c *= mix(1., .9, smoothstep(.45, 1., uZoom)); // sea zone borders
   }
   o = vec4(c,1.);
 }`;
