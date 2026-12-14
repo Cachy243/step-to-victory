@@ -121,6 +121,7 @@ function setupInput(canvas) {
       G.cam.x = drag[2] - dx / G.cam.zoom; G.cam.y = drag[3] - dy / G.cam.zoom; clampCam();
     }
     if (e.target !== canvas) { setHover(0); return; }
+    if (G.S) { const c = counterAt(G, e.clientX, e.clientY); if (c) { unitTip(c, e.clientX, e.clientY); return; } }
     const [mx, my] = toMap(e.clientX, e.clientY);
     setHover(G.r.pick(mx, my), e.clientX, e.clientY);
   });
@@ -156,8 +157,19 @@ function setHover(id, sx, sy) {
   if (!id || id === G.meta.waste || id >= 60000) { if (G.r.hover !== -1) { G.r.hover = -1; G.r.dirty = true; } tip.classList.add('hidden'); return; }
   if (G.r.hover !== id) { G.r.hover = id; G.r.dirty = true; }
   const p = G.prov[id], c = G.countries[G.owner[id]];
-  tip.innerHTML = `<b>${esc(p.name)}</b><span>${esc(c.name)}</span><span>${cap(p.terrain)} · Pop ${fmt(p.pop)}</span>`;
+  let extra = '';
+  if (G.S) { const P = G.S.provinces[id]; if (P.controller !== P.owner) extra += `<span class="neg">Occupied by ${esc(G.countries[P.controller].name)}</span>`; const dep = Object.keys(P.deposits); if (dep.length) extra += `<span>Resources: ${dep.join(', ')}</span>`; const b = G.S.battles[id]; if (b) extra += `<span class="neg">⚔ Battle in progress</span>`; }
+  tip.innerHTML = `<b>${esc(p.name)}</b><span>${esc(c.name)}</span><span>${cap(p.terrain)} · Pop ${fmt(G.S ? G.S.provinces[id].pop : p.pop)}</span>${extra}`;
   tip.style.left = (sx + 16) + 'px'; tip.style.top = (sy + 14) + 'px'; tip.classList.remove('hidden');
+}
+function unitTip(c, sx, sy) {
+  const S = G.S, tip = $('#tip');
+  let h = `<b>${esc(G.countries[c.tag].name)}</b>`;
+  if (c.fleet) { const f = S.fleets[c.ids[0]]; if (f) h += `<span>${Object.entries(f.ships).filter(([k, n]) => n).map(([k, n]) => n + ' ' + MIL.SHIPS[k].name + (n > 1 ? 's' : '')).join(', ')}</span><span>${esc(S.seaMap[f.at]?.name || '')}</span>`; }
+  else for (const id of c.ids.slice(0, 10)) { const u = S.units[id]; if (!u) continue; h += `<span>${MIL.UNITS[u.type].icon} ${MIL.UNITS[u.type].name} · Str ${Math.round(u.str * 100)}% · Org ${Math.round(u.org * 100)}% · ${MIL.rank(u.xp).name}${u.battle ? ' · in battle' : u.siege ? ' · occupying' : u.path.length ? ' · moving' : ''}</span>`; }
+  if (c.ids.length > 10) h += `<span>+${c.ids.length - 10} more</span>`;
+  if (c.tag === G.player) h += `<span class="hint">Click to select · right-click a province to move</span>`;
+  tip.innerHTML = h; tip.style.left = (sx + 16) + 'px'; tip.style.top = (sy + 14) + 'px'; tip.classList.remove('hidden');
 }
 const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const cap = (s) => s[0].toUpperCase() + s.slice(1);
