@@ -3,7 +3,7 @@ import { ownedProvinces, countryPop, aiEconomy, startBuild } from './sim.js';
 import { aiResearch } from './techs.js';
 import { aiPolitics } from './politics.js';
 import { aiForm } from './formables.js';
-import { SHIPS, recruitShip, orderFleet, isSeaId, findPath, UNITS, AIR, atWar, allies, startJustify, declareWar, endWar, createFront, borderProvinces, recruit, recruitCost } from './military.js';
+import { hireGeneral, SHIPS, recruitShip, orderFleet, isSeaId, findPath, UNITS, AIR, atWar, allies, startJustify, declareWar, endWar, createFront, borderProvinces, recruit, recruitCost } from './military.js';
 
 export const PERSONALITIES = {
   conqueror: { name: 'Conqueror', aggression: 9, patience: 3, loyalty: 5, risk: 7, ambition: 9, army: 1.5 },
@@ -139,6 +139,7 @@ function aiMilitary(S, tag) {
       f.offensive = ratio > need || (f.offensive && ratio > need - 0.25);
       f.aggr = 0.8 + A.aggression * 0.04;
       f.objective = S.capitals[e];
+      if (!f.general && C.mp >= 300 && f.units.length >= 4) hireGeneral(S, tag, f.id);
     }
   }
 }

@@ -68,6 +68,7 @@ function militaryHTML(G) {
     const us = f.units.map(id => S.units[id]).filter(Boolean);
     const str = us.reduce((s, u) => s + u.str, 0) / Math.max(1, us.length), org = us.reduce((s, u) => s + u.org, 0) / Math.max(1, us.length);
     h += `<div class="front"><div><b>Front vs ${G.esc(cname(G, f.enemy))}</b> · ${us.length} divisions · Str ${Math.round(str * 100)}% · Org ${Math.round(org * 100)}%</div>
+      <div class="ld">${f.general ? `🎖 ${MIL.generalRankName(f.general)} ${G.esc(f.general.name)} · Attack +${Math.round(f.general.atk * 100)}% · Defense +${Math.round(f.general.def * 100)}% · ${f.general.traits.map(t => MIL.GEN_TRAITS[t].name).join(', ')}` : '<button class="mini" data-gen="' + f.id + '">Hire general (300 MP)</button>'}</div>
       <div class="lv"><button data-off="${f.id}" class="${f.offensive ? 'on' : ''}">${f.offensive ? '⚔ Offensive ON' : 'Hold the line'}</button><button data-obj="${f.id}">${f.objective ? 'Objective: ' + G.esc(G.prov[f.objective].name) : 'Set objective'}</button><button data-selfront="${f.id}">Select</button><button data-delfront="${f.id}">Disband</button></div></div>`;
   }
   // overview
@@ -90,6 +91,7 @@ function bindMilitary(G) {
   document.querySelectorAll('#mwin [data-air]').forEach(b => b.onclick = () => { const e = MIL.recruit(S, tag, b.dataset.air, prov, true, 5); if (e) flash(b, e); else { refreshMil(G); G.updateTop(); } });
   $('#mk-front') && ($('#mk-front').onclick = () => { const en = $('#front-enemy').value; if (!en) return; MIL.createFront(S, tag, [...sel], en); sel.clear(); G.labelsDirty = true; refreshMil(G); });
   document.querySelectorAll('#mwin [data-off]').forEach(b => b.onclick = () => { const f = S.fronts[b.dataset.off]; if (!f) return; if (!MIL.atWar(S, tag, f.enemy)) return flash(b, 'Not at war'); f.offensive = !f.offensive; refreshMil(G); });
+  document.querySelectorAll('#mwin [data-gen]').forEach(b => b.onclick = () => { const e = MIL.hireGeneral(S, tag, +b.dataset.gen); if (e) flash(b, e); else { refreshMil(G); G.updateTop(); } });
   document.querySelectorAll('#mwin [data-obj]').forEach(b => b.onclick = () => { pickObjective = +b.dataset.obj; flash(b, 'Right-click a province'); });
   document.querySelectorAll('#mwin [data-selfront]').forEach(b => b.onclick = () => { sel.clear(); for (const id of S.fronts[b.dataset.selfront].units) sel.add(id); G.labelsDirty = true; refreshMil(G); });
   document.querySelectorAll('#mwin [data-delfront]').forEach(b => b.onclick = () => { const f = S.fronts[b.dataset.delfront]; for (const id of f.units) if (S.units[id]) S.units[id].front = null; delete S.fronts[f.id]; refreshMil(G); });

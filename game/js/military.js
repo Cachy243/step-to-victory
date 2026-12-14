@@ -26,6 +26,27 @@ export const SHIPS = {
   battleship: { name: 'Battleship', cost: 75e6, manpower: 12500, upkeep: 1615000, oil: 8, days: 60, res: { Steel: 10 }, atk: 45, hp: 140, asw: 1, speed: 24, shipyard: true, bombard: 0.06 },
   carrier: { name: 'Aircraft Carrier', cost: 150e6, manpower: 15000, upkeep: 4200000, oil: 30, days: 120, res: { Steel: 10, 'Aircraft Parts': 10 }, atk: 36, hp: 120, asw: 3, speed: 26, shipyard: true, bombard: 0.05 },
 };
+export const GEN_TRAITS = {
+  aggressive: { name: 'Aggressive', m: { atk: 0.10, vsEntrenched: 0.10 } }, defensive: { name: 'Defensive', m: { def: 0.12 } },
+  organizer: { name: 'Organizer', m: { speed: 0.10 } }, logistician: { name: 'Logistician', m: { upkeep: -0.10 } },
+  frontline: { name: 'Frontline Leader', m: { xp: 0.5 } }, panzer: { name: 'Panzer Commander', m: { tankAtk: 0.15 } },
+  infantryExpert: { name: 'Infantry Expert', m: { infAtk: 0.12 } }, mountaineer: { name: 'Mountaineer', m: { rough: 0.20 } },
+  desertFox: { name: 'Desert Fox', m: { desert: 0.20 } }, entrencher: { name: 'Trench Master', m: { entrench: 0.25 } },
+};
+const GEN_FIRST = ['Viktor', 'Hans', 'Pierre', 'Giorgio', 'Mehmet', 'Juan', 'Ivan', 'Erik', 'Andrzej', 'Omar', 'Nikos', 'Lars', 'Karl', 'Luis', 'Ahmed', 'Petr'];
+const GEN_LAST = ['Novak', 'Weber', 'Laurent', 'Ricci', 'Demir', 'Herrera', 'Volkov', 'Lindqvist', 'Nowak', 'Haddad', 'Pappas', 'Berg', 'Schmidt', 'Moreno', 'Farouk', 'Horak'];
+const RANKS = ['Brigadier', 'Major General', 'Lieutenant General', 'General', 'Field Marshal'];
+export function hireGeneral(S, tag, frontId) {
+  const C = S.countries[tag]; const f = S.fronts[frontId]; if (!f) return 'No front';
+  if (f.general) return 'This army already has a general';
+  if (C.mp < 300) return 'Needs 300 Military Power';
+  C.mp -= 300; const R = Math.random; const keys = Object.keys(GEN_TRAITS);
+  f.general = { name: GEN_FIRST[Math.floor(R() * GEN_FIRST.length)] + ' ' + GEN_LAST[Math.floor(R() * GEN_LAST.length)], rank: 0, xp: 0,
+    atk: +(0.04 + R() * 0.10).toFixed(3), def: +(0.03 + R() * 0.07).toFixed(3), traits: [keys[Math.floor(R() * keys.length)]] };
+  return null;
+}
+export function generalMods(g) { const m = { atk: g.atk, def: g.def }; for (const t of g.traits) for (const k in GEN_TRAITS[t].m) m[k] = (m[k] || 0) + GEN_TRAITS[t].m[k]; return m; }
+export function generalRankName(g) { return RANKS[Math.min(4, g.rank)]; }
 export const isSeaId = (id) => id >= 60000;
 export function nodeXY(S, id) { if (isSeaId(id)) { const z = S.seaMap[id]; return z ? [z.x, z.y] : [0, 0]; } const p = S.meta.provinces[id - 1]; return [p.x, p.y]; }
 export function neighbors(S, id) {
@@ -181,6 +202,8 @@ export function travelHours(S, u, from, to) {
   const C = S.countries[u.tag]; const dm = LAND_DOCTRINES[C.doctrine || 'none'].mods;
   let spd = UNITS[u.type].speed * (u.type === 'tank' ? 1 + (dm.tankSpeed || 0) : 1);
   const P = S.provinces[to]; spd *= 0.75 + 0.05 * P.infra;
+  const gen = u.front && S.fronts[u.front]?.general; if (gen) spd *= 1 + (generalMods(gen).speed || 0);
+  spd *= 1 + ((C.milMods || {}).groundSpeed || 0);
   return Math.max(4, dist / spd * TERRAIN[m.provinces[to - 1].terrain].move);
 }
 export function findPath(S, u, target) {
@@ -228,14 +251,16 @@ function unitPower(S, u, role, prov) {
   const rd = C.readiness ?? 1;
   const xp = 1 + rank(u.xp).atk * 0.5;
   const ter = TERRAIN[S.meta.provinces[prov - 1].terrain];
-  let atkMul = rd * xp * (1 + (dm.groundAtk || 0) + (mm.groundAtk || 0)) * (C.general?.[u.front] || 1);
+  const gen = u.front && S.fronts[u.front]?.general; const gm = gen ? generalMods(gen) : {};
+  const terName = S.meta.provinces[prov - 1].terrain;
+  let atkMul = rd * xp * (1 + (dm.groundAtk || 0) + (mm.groundAtk || 0) + (gm.atk || 0) + (u.type === 'tank' ? gm.tankAtk || 0 : 0) + (u.type === 'infantry' ? gm.infAtk || 0 : 0) + ((terName === 'mountains' || terName === 'hills' || terName === 'forest') ? gm.rough || 0 : 0) + (terName === 'desert' ? gm.desert || 0 : 0));
   if (u.type === 'infantry') atkMul *= 1 + (dm.infAtk || 0) + (mm.infAtk || 0);
   if (u.type === 'tank') atkMul *= 1 + (dm.tankAtk || 0) + (mm.tankAtk || 0);
   if (u.type === 'artillery') atkMul *= 1 + (dm.artAtk || 0) + (mm.artAtk || 0);
   if (u.type === 'antiair') atkMul *= 1 + (mm.aaAtk || 0);
-  let defMul = rd * (1 + (dm.groundDef || 0) + (mm.groundDef || 0)) * (u.type === 'infantry' ? 1 + (dm.infDef || 0) + (mm.infDef || 0) : u.type === 'tank' ? 1 + (mm.tankDef || 0) : 1);
+  let defMul = rd * (1 + (dm.groundDef || 0) + (mm.groundDef || 0) + (gm.def || 0)) * (u.type === 'infantry' ? 1 + (dm.infDef || 0) + (mm.infDef || 0) : u.type === 'tank' ? 1 + (mm.tankDef || 0) : 1);
   if (role === 'A') { atkMul *= ter.atk * (u.type === 'tank' ? ter.tank : 1) * (1 + (dm.terrainAtk || 0) * (ter.atk < 1 ? 1 : 0)); }
-  else { atkMul *= 1 + 0.25 * u.ent * ter.ent * (1 + (dm.entrench || 0)); defMul *= 1 + 0.15 * u.ent + 0.1 * (S.provinces[prov].fort || 0); }
+  else { atkMul *= 1 + 0.25 * u.ent * ter.ent * (1 + (dm.entrench || 0) + (gm.entrench || 0)); defMul *= 1 + 0.15 * u.ent + 0.1 * (S.provinces[prov].fort || 0); }
   const s = Math.max(0.05, u.str);
   return { soft: U.soft * atkMul * s, hard: U.hard * atkMul * s, def: U.def * defMul * s, brk: U.brk * atkMul * s, armor: U.armor, pierce: U.pierce, hardness: U.hardness };
 }
@@ -281,6 +306,7 @@ export function battleStep(S, b, log) {
       const loss = per * 0.0042 / Math.sqrt(U.men / 1000 + 1) * (x.u.type === 'tank' ? 0.7 : 1);
       x.u.str = Math.max(0, x.u.str - loss);
       x.u.xp = Math.min(300, x.u.xp + 0.02);
+      const gg = x.u.front && S.fronts[x.u.front]?.general; if (gg) { gg.xp += 0.05 * (1 + (generalMods(gg).xp || 0)); const need = 40 * Math.pow(2.2, gg.rank); if (gg.xp >= need && gg.rank < 4) { gg.xp -= need; gg.rank++; gg.atk = +(gg.atk * 1.15).toFixed(3); gg.def = +(gg.def * 1.15).toFixed(3); const keys = Object.keys(GEN_TRAITS).filter(k => !gg.traits.includes(k)); if (keys.length) gg.traits.push(keys[Math.floor(Math.random() * keys.length)]); if (x.u.tag === S.player) log && log(`General ${gg.name} promoted to ${RANKS[gg.rank]}`); } }
       const C = S.countries[x.u.tag]; C.warExhaustion = Math.min(100, C.warExhaustion + loss * 0.06 * (1 + (LAND_DOCTRINES[C.doctrine || 'none'].mods.weGain || 0)));
       C.lossesMen = (C.lossesMen || 0) + loss * U.men;
     }
