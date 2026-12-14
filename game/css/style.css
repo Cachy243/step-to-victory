@@ -126,3 +126,12 @@ select{background:#2a2e36;color:#eee;border:1px solid #444a54;padding:4px 8px;fo
 .rt tr.me td{color:#f2e6c8;background:#2c2817}
 #tip .hint{color:#8fd47c;font-size:11px;margin-top:3px}
 #pick-list{width:100%;padding:6px}
+
+#obj{position:fixed;left:14px;bottom:58px;width:330px;max-height:60vh;overflow:auto;background:rgba(24,27,33,.96);border:1px solid #3b3f47;z-index:6}
+#obj .wh{display:flex;justify-content:space-between;align-items:center;padding:8px 12px;border-bottom:1px solid #3b3f47;color:#e0b75e;font-weight:700;letter-spacing:.08em;text-transform:uppercase;font-size:12px}
+#obj .wh button{background:none;border:0;color:#aaa;cursor:pointer}
+#obj-body{padding:6px 12px 10px}
+.mis{padding:7px 0;border-bottom:1px solid #2c3038}
+.mis b{display:block;color:#f2e6c8}.mis span{display:block;font-size:12px;color:#aab}.mis i{display:block;font-size:11px;color:#b39a5c;font-style:normal}
+.mis.done{opacity:.45}.mis.done b::before{content:"✔ ";color:#7c7}
+#obj-btn.on{border-color:#b39a5c;color:#f2e6c8;background:#3a3424}

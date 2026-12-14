@@ -7,6 +7,7 @@ import * as AI from './ai.js';
 import { initPolitics } from './politics.js';
 import { initPolUI, refreshPol } from './ui-pol.js';
 import { eventText, applyEvent } from './events.js';
+import { MISSIONS, initMissions, checkMissions, rewardText } from './missions.js';
 import { initMilUI, refreshMil, drawUnits, milLeftClick, milRightClick, boxSelect, openDiplomacy, counterAt } from './ui-mil.js';
 
 const $ = (s) => document.querySelector(s);
@@ -280,6 +281,7 @@ function onHours(h, from) {
       for (const tag in S.countries) { const u = MIL.upkeep(S, tag); S.countries[tag].armyUpkeep = u.money; S.countries[tag].armyOil = u.oil; }
       MIL.daily(S, G.log);
       AI.aiDaily(S, S.day, G.log);
+      for (const m of checkMissions(S, G.player)) { G.log(`🏆 Objective complete: ${m.name} (+${rewardText(m.reward)})`); G.objDirty = true; }
       if (S.day % 30 === 0) S.log = S.log.slice(-60);
     }
   }
@@ -350,7 +352,7 @@ function pickNation(tag) {
 $('#btn-play').onclick = () => {
   G.player = G.pickTag; $('#pick').classList.add('hidden'); $('#hud').classList.remove('hidden');
   G.S = SIM.newGame(G.meta, G.player, $('#difficulty').value); G.S.time = G.time; G.S.showAI = SETTINGS.showAI;
-  MIL.initMilitary(G.S, G.meta); AI.initAI(G.S); G.S.peaceOffers = []; initPolitics(G.S, Math.random); G.S.logFn = G.log;
+  MIL.initMilitary(G.S, G.meta); AI.initAI(G.S); G.S.peaceOffers = []; initPolitics(G.S, Math.random); G.S.logFn = G.log; initMissions(G.S, G.player);
   for (const tag in G.S.countries) { const u = MIL.upkeep(G.S, tag); G.S.countries[tag].armyUpkeep = u.money; G.S.countries[tag].armyOil = u.oil; const r = SIM.computeTick(G.S, G.meta, tag, true); G.S.countries[tag].last = { ...r, stock: undefined, mods: undefined, ppGain: 1.8 }; }
   for (const tag in G.S.countries) { const u = MIL.upkeep(G.S, tag); G.S.countries[tag].armyUpkeep = u.money; G.S.countries[tag].armyOil = u.oil; }
   initEconUI(G); initMilUI(G); initPolUI(G); G.labelsDirty = true;
@@ -425,3 +427,14 @@ window.stvUpdateReady = (tag) => {
 $('#update-btn').onclick = () => { try { window.pywebview.api.restart(); } catch (e) { location.reload(); } };
 $('#update-later').onclick = () => $('#update').classList.add('hidden');
 boot().catch(err => { $('#loading-text').textContent = 'Error: ' + err.message; console.error(err); });
+
+// ---- objectives panel ----
+function renderObj() {
+  if (!G.S) return; const M = G.S.missions || { done: [] };
+  const list = [...MISSIONS].sort((a, b) => M.done.includes(a.id) - M.done.includes(b.id));
+  $('#obj-body').innerHTML = `<div class="mis" style="color:#aab;font-size:12px">${M.done.length}/${MISSIONS.length} completed</div>` + list.map(m => `<div class="mis${M.done.includes(m.id) ? ' done' : ''}"><b>${m.name}</b><span>${m.desc}</span><i>Reward: ${rewardText(m.reward)}</i></div>`).join('');
+}
+function toggleObj(force) { const el = $('#obj'); const show = force ?? el.classList.contains('hidden'); el.classList.toggle('hidden', !show); $('#obj-btn').classList.toggle('on', show); if (show) renderObj(); }
+$('#obj-btn').onclick = () => toggleObj(); $('#obj-close').onclick = () => toggleObj(false);
+addEventListener('keydown', e => { if (G.S && e.key.toLowerCase() === 'j' && e.target.tagName !== 'INPUT' && !e.ctrlKey) toggleObj(); });
+setInterval(() => { if (G.objDirty && !$('#obj').classList.contains('hidden')) { G.objDirty = false; renderObj(); } }, 1000);
