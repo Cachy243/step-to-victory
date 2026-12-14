@@ -334,12 +334,12 @@ export function battleStep(S, b, log) {
     const per = h / Math.max(1, list.length);
     for (const x of list) {
       const U = UNITS[x.u.type];
-      x.u.org = Math.max(0, x.u.org - per * 0.055 / (U.org / 30));
-      const loss = per * 0.0042 / Math.sqrt(U.men / 1000 + 1) * (x.u.type === 'tank' ? 0.7 : 1);
+      x.u.org = Math.max(0, x.u.org - per * 0.0042 / (U.org / 30));
+      const loss = per * 0.0011 / Math.sqrt(U.men / 4000 + 1) * (x.u.type === 'tank' ? 0.7 : 1);
       x.u.str = Math.max(0, x.u.str - loss);
       x.u.xp = Math.min(300, x.u.xp + 0.02);
       const gg = x.u.front && S.fronts[x.u.front]?.general; if (gg) { gg.xp += 0.05 * (1 + (generalMods(gg).xp || 0)); const need = 40 * Math.pow(2.2, gg.rank); if (gg.xp >= need && gg.rank < 4) { gg.xp -= need; gg.rank++; gg.atk = +(gg.atk * 1.15).toFixed(3); gg.def = +(gg.def * 1.15).toFixed(3); const keys = Object.keys(GEN_TRAITS).filter(k => !gg.traits.includes(k)); if (keys.length) gg.traits.push(keys[Math.floor(Math.random() * keys.length)]); if (x.u.tag === S.player) log && log(`General ${gg.name} promoted to ${RANKS[gg.rank]}`); } }
-      const C = S.countries[x.u.tag]; C.warExhaustion = Math.min(100, C.warExhaustion + loss * 0.06 * (1 + (LAND_DOCTRINES[C.doctrine || 'none'].mods.weGain || 0)));
+      const C = S.countries[x.u.tag]; C.warExhaustion = Math.min(100, C.warExhaustion + loss * 1.6 * (1 + (LAND_DOCTRINES[C.doctrine || 'none'].mods.weGain || 0) + ((C.milMods || {}).weGain || 0) * 20));
       C.lossesMen = (C.lossesMen || 0) + loss * U.men;
     }
   };
@@ -584,26 +584,28 @@ function frontLogic(S, f, force) {
     if (bi >= 0) { const p = findPath(S, u, border[bi]); if (p) { u.path = p; assigned[border[bi]] = (assigned[border[bi]] || 0) + 1; } }
   }
   if (!f.offensive || !atWar(S, f.tag, f.enemy)) return;
-  // offensive: units on the border attack weak adjacent enemy provinces (toward the objective if set)
-  const ready = f.units.map(id => S.units[id]).filter(u => !u.battle && !u.path.length && !u.siege && u.org > 0.7 && u.str > 0.5 && border.includes(u.prov) && !UNITS[u.type].defensive);
-  const byProv = {}; for (const u of ready) (byProv[u.prov] = byProv[u.prov] || []).push(u);
+  // offensive (HOI4 style): every enemy province next to the front is scored; all ready divisions that touch it
+  // can join the same attack from several directions, so big defensive stacks get broken by concentration
+  const ready = f.units.map(id => S.units[id]).filter(u => !u.battle && !u.path.length && !u.siege && u.org > 0.65 && u.str > 0.45 && !isSeaId(u.prov) && border.includes(u.prov) && !UNITS[u.type].defensive);
+  if (!ready.length) return;
   const agg = f.aggr ?? 1.0;
-  for (const pid in byProv) {
-    const us = byProv[pid];
-    const targets = meta.provinces[pid - 1].adj.filter(a => { const c = S.provinces[a].controller; return atWar(S, f.tag, c); });
-    if (!targets.length) continue;
-    let best = null, bs = -1e9;
-    for (const t of targets) {
-      const es = enemyStrengthAt(S, f.tag, t);
-      let sc = -es;
-      if (f.objective) { const o = meta.provinces[f.objective - 1]; sc -= Math.hypot(meta.provinces[t - 1].x - o.x, meta.provinces[t - 1].y - o.y) * 0.3; }
-      if (sc > bs) { bs = sc; best = t; }
-    }
-    const es = enemyStrengthAt(S, f.tag, best);
-    const my = us.reduce((s, u) => s + (UNITS[u.type].soft + UNITS[u.type].brk) * u.str, 0);
-    if (my > es * 1.1 / agg || es === 0) {
-      const keep = us.length > 2 ? 1 : 0; // leave a guard
-      for (const u of us.slice(keep)) { u.path = [best]; u.prog = 0; }
+  const targets = new Map();
+  for (const u of ready) for (const a of meta.provinces[u.prov - 1].adj) { if (!atWar(S, f.tag, S.provinces[a].controller) && !(S._byProv?.get(a) || []).some(o => atWar(S, f.tag, o.tag))) continue; (targets.get(a) || targets.set(a, []).get(a)).push(u); }
+  const used = new Set();
+  const scored = [...targets.entries()].map(([t, us]) => {
+    const es = enemyStrengthAt(S, f.tag, t);
+    const my = us.reduce((s, u) => s + (UNITS[u.type].soft + UNITS[u.type].brk) * u.str * (0.5 + u.org / 2), 0);
+    let sc = my / (es + 1);
+    if (f.objective) { const o = meta.provinces[f.objective - 1]; const d = Math.hypot(meta.provinces[t - 1].x - o.x, meta.provinces[t - 1].y - o.y); sc *= 1 + 300 / (d + 100); }
+    return { t, us, es, my, sc };
+  }).sort((a, b) => b.sc - a.sc);
+  for (const x of scored) {
+    const us = x.us.filter(u => !used.has(u.id)); if (!us.length) continue;
+    const my = us.reduce((s, u) => s + (UNITS[u.type].soft + UNITS[u.type].brk) * u.str * (0.5 + u.org / 2), 0);
+    if (x.es === 0 || my > x.es * 0.9 / agg) {
+      // keep one guard in each province that would otherwise be left empty facing the enemy
+      const byP = {}; for (const u of us) (byP[u.prov] = byP[u.prov] || []).push(u);
+      for (const pid in byP) { const g = byP[pid]; const stay = g.length > 1 && x.es > 0 ? 1 : 0; for (const u of g.slice(stay)) { u.path = [x.t]; u.prog = 0; used.add(u.id); } }
     }
   }
 }
