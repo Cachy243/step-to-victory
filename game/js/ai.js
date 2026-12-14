@@ -5,7 +5,7 @@ import { aiPolitics } from './politics.js';
 import { aiForm } from './formables.js';
 import { acceptInvestment, canInvest } from './investments.js';
 import { rollEvent, applyEvent, EVENTS } from './events.js';
-import { hireGeneral, SHIPS, recruitShip, orderFleet, isSeaId, findPath, UNITS, AIR, atWar, allies, startJustify, declareWar, endWar, createFront, borderProvinces, recruit, recruitCost } from './military.js';
+import { proposeAlliance, hireGeneral, SHIPS, recruitShip, orderFleet, isSeaId, findPath, UNITS, AIR, atWar, allies, startJustify, declareWar, endWar, createFront, borderProvinces, recruit, recruitCost } from './military.js';
 
 export const PERSONALITIES = {
   conqueror: { name: 'Conqueror', aggression: 9, patience: 3, loyalty: 5, risk: 7, ambition: 9, army: 1.5 },
@@ -67,6 +67,7 @@ export function aiDaily(S, day, log) {
     aiResearch(C, C.ai.personality); aiPolitics(S, tag, Math.random, C.ai.personality);
     aiMilitary(S, tag);
     aiWar(S, tag, log);
+    if ((day + C.ai.next) % 30 === 0) aiDiplomacy(S, tag);
     if ((C.investments || []).length && (C.last?.balance || 0) > 0) { const o = C.investments.filter(o => !o.shady || C.ai.personality === 'opportunist').find(o => !canInvest(S, tag, o) && C.treasury - o.money > 40e6); if (o) acceptInvestment(S, tag, o.id); }
     if (day % 30 === (C.ai.next * 6) % 30 && aiForm(S, tag, S.cmap, log)) S.ownerDirty = true;
   }
@@ -193,8 +194,7 @@ function aiWar(S, tag, log) {
   const demo = C.ideology === 'Democracy' || C.ideology === 'Liberalism';
   const chance = (A.aggression + A.ambition) / 1100 * (demo ? 0.45 : 1) * (S.difficulty === 'Hard' ? 1.3 : S.difficulty === 'Easy' ? 0.7 : 1);
   if (Math.random() > chance) return;
-  const bloc = (S.blocs?.EU || []);
-  const cands = neighbours(S, tag).filter(t => S.countries[t].overlord !== tag && C.overlord !== t && !allies(S, tag).has(t) && !atWar(S, tag, t) && !(bloc.includes(tag) && bloc.includes(t)));
+  const cands = neighbours(S, tag).filter(t => S.countries[t].overlord !== tag && C.overlord !== t && !allies(S, tag).has(t) && !atWar(S, tag, t));
   let best = null, bs = 0;
   const totalPop = Object.keys(S.countries).reduce((s, t) => s + (S.countries[t].alive ? countryPop(S, t) : 0), 0);
   for (const t of cands) {
@@ -208,4 +208,22 @@ function aiWar(S, tag, log) {
     if (sc > bs) { bs = sc; best = t; }
   }
   if (best && bs > 1.6 - A.risk * 0.07) { if (!startJustify(S, tag, best, (P.pacts || A.personality === 'diplomat' || countryPop(S, best) > countryPop(S, tag) * 0.6) && Math.random() < 0.5 ? 'Subjugate' : 'Conquest') && best === S.player) log(`${tag} started justifying a war against you!`, tag); }
+}
+
+// alliances are built during the game: AI looks for partners of the same ideological wing,
+// threatened nations look for protectors, aggressive ones look for co-belligerents
+const WING = (i) => ({ Socialism: 'L', Communism: 'L', Liberalism: 'C', Democracy: 'C', Nationalism: 'R', Fascism: 'R' }[i] || 'N');
+function aiDiplomacy(S, tag) {
+  const C = S.countries[tag]; const A = C.ai; if (C.pp < 90 || C.atWar) return;
+  const mine = allies(S, tag); if (mine.size >= 4) return;
+  const want = { diplomat: 0.5, defensive: 0.4, pacifist: 0.3, naval: 0.25, industrial: 0.2, opportunist: 0.2, revanchist: 0.15, conqueror: 0.1 }[A.personality] || 0.2;
+  const threatened = S.justify.some(j => j.target === tag && !j.done) || S.justify.some(j => j.target === tag);
+  if (Math.random() > want + (threatened ? 0.4 : 0) + (S.day < 90 ? -0.15 : 0)) return;
+  const near = new Set(neighbours(S, tag)); for (const n of [...near]) for (const m of neighbours(S, n)) near.add(m);
+  near.delete(tag);
+  const cands = [...near].filter(t => S.countries[t]?.alive && t !== S.player && !mine.has(t) && !atWar(S, tag, t) && !S.justify.some(j => (j.tag === tag && j.target === t) || (j.tag === t && j.target === tag)));
+  if (!cands.length) return;
+  const score = (t) => (WING(S.countries[t].ideology) === WING(C.ideology) ? 3 : 0) + Math.log10(power(S, t) + 10) + (threatened ? 1 : 0) + Math.random() * 2;
+  cands.sort((a, b) => score(b) - score(a));
+  proposeAlliance(S, tag, cands[0], power);
 }

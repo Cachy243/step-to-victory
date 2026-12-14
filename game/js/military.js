@@ -11,8 +11,6 @@ export const UNITS = {
     soft: 34, hard: 6, def: 6, brk: 6, armor: 0, pierce: 8, org: 20, hardness: 0.1, speed: 3.2, icon: '✹', ranged: true },
   antiair: { name: 'Anti Aircraft', men: 10, cost: 15e6, manpower: 2500, upkeep: 32000, days: 25, res: {}, oil: 0,
     soft: 5, hard: 4, def: 8, brk: 2, armor: 0, pierce: 10, org: 20, hardness: 0.2, speed: 4, icon: '⌖', aa: 12 },
-  homeguard: { name: 'Home Guard', men: 5000, cost: 0.5e6, manpower: 5000, upkeep: 12000, days: 5, res: {}, oil: 0,
-    soft: 4, hard: 1, def: 16, brk: 2, armor: 0, pierce: 2, org: 30, hardness: 0, speed: 3, icon: '⌂', xp: 125, defensive: true },
 };
 export const AIR = {
   fighter: { name: 'Fighter', cost: 4e6, upkeep: 28000, oil: 0.2, days: 30, res: { 'Aircraft Parts': 1 }, range: 4, air: 10, ground: 0.5 },
@@ -89,6 +87,7 @@ export function rank(xp) {
 export function attachMeta(S, meta) {
   Object.defineProperty(S, 'meta', { value: meta, enumerable: false, writable: true, configurable: true });
   S.capitals = Object.fromEntries(meta.countries.map(c => [c.tag, c.capital]));
+  for (const u of Object.values(S.units || {})) if (!UNITS[u.type]) u.type = 'infantry'; // old saves: Home Guard removed
   const seaMap = {}; const base = meta.seaBase || 60000;
   for (const z of (meta.seaZones || [])) seaMap[base + z.id] = { ...z, id: base + z.id, coast: [], nb: z.adj.map(a => base + a) };
   for (const p of meta.provinces) for (const z of (p.sea || [])) { const Z = seaMap[base + z]; if (Z) { Z.coast.push(p.id); Z.nb.push(p.id); } }
@@ -101,11 +100,7 @@ export function attachMeta(S, meta) {
 export function initMilitary(S, meta) {
   attachMeta(S, meta);
   S.units = {}; S.air = {}; S.fleets = {}; S.nextId = 1; S.battles = {}; S.wars = []; S.justify = []; S.fronts = {}; S.relations = {};
-  S.alliances = {
-    NATO: ['ALB', 'BEL', 'BGR', 'HRV', 'CZE', 'DNK', 'EST', 'FRA', 'DEU', 'GRC', 'HUN', 'ISL', 'ITA', 'LVA', 'LTU', 'LUX', 'MNE', 'NLD', 'NOR', 'POL', 'PRT', 'ROU', 'SVK', 'SVN', 'ESP', 'TUR', 'GBR'],
-    CSTO: ['RUS', 'BLR', 'ARM'],
-  };
-  S.blocs = { EU: ['AUT', 'BEL', 'BGR', 'HRV', 'CYP', 'CZE', 'DNK', 'EST', 'FIN', 'FRA', 'DEU', 'GRC', 'HUN', 'IRL', 'ITA', 'LVA', 'LTU', 'LUX', 'MLT', 'NLD', 'POL', 'PRT', 'ROU', 'SVK', 'SVN', 'ESP', 'SWE', 'GBR'] };
+  S.alliances = {}; S.blocs = {}; // every nation starts without allies or organizations
   for (const tag in S.countries) { const C = S.countries[tag]; C.recruits = []; C.doctrine = 'none'; C.atWar = false; }
   // starting armies scaled to population (roughly 2019 force sizes)
   const big = { RUS: 60, TUR: 40, UKR: 22, FRA: 22, GBR: 18, DEU: 18, ITA: 18, EGY: 30, POL: 14, ESP: 14, GRC: 12, DZA: 18, MAR: 12, SYR: 14, IRQ: 16, ISR: 14, IRL: 2 };
@@ -115,7 +110,7 @@ export function initMilitary(S, meta) {
     let n = big[tag] ?? Math.max(1, Math.min(12, Math.round(pop / 2.5e6)));
     const tax = S.countries[tag].last?.income?.tax ?? (S.countries[tag]._taxEst || 0);
     n = Math.min(n, Math.floor(tax * 0.4 / 30000));
-    if (n <= 0) { if (tax > 12000 * 2) addUnit(S, tag, 'homeguard', S.provinces[meta.countries.find(c => c.tag === tag).capital].id); continue; }
+    if (n <= 0) { if (tax > 30000 * 2) addUnit(S, tag, 'infantry', S.provinces[meta.countries.find(c => c.tag === tag).capital].id); continue; }
     const cap = meta.countries.find(c => c.tag === tag).capital;
     const sorted = provs.sort((a, b) => b.pop - a.pop);
     for (let i = 0; i < n; i++) {
