@@ -371,7 +371,7 @@ export function battleStep(S, b, log) {
   // defender retreat
   for (const x of Df) {
     const u = x.u; if (!S.units[u.id] || u.org > 0.06) continue;
-    const back = S.meta.provinces[prov - 1].adj.filter(a => { const c = S.provinces[a].controller; return (c === u.tag || friendly(S, u.tag, c)) && !S.battles[a]; });
+    const back = (S.meta.provinces[prov - 1]?.adj || []).filter(a => { const c = S.provinces[a].controller; return (c === u.tag || friendly(S, u.tag, c)) && !S.battles[a]; });
     if (back.length) { u.prov = back[(u.id) % back.length]; u.battle = null; u.ent = 0; u.path = []; u.prog = 0; }
     else { delete S.units[u.id]; log && log(`A ${UNITS[u.type].name} division of ${u.tag} was destroyed (encircled)`, u.tag); }
   }
@@ -398,7 +398,7 @@ function rebuildAirCache(S) {
       front = nf;
     }
   }
-  for (const u of Object.values(S.units)) if (UNITS[u.type].aa) { const t = aa[u.tag] = aa[u.tag] || {}; t[u.prov] = (t[u.prov] || 0) + UNITS[u.type].aa * u.str; for (const n of S.meta.provinces[u.prov - 1].adj) t[n] = (t[n] || 0) + UNITS[u.type].aa * u.str * 0.5; }
+  for (const u of Object.values(S.units)) if (UNITS[u.type].aa) { const t = aa[u.tag] = aa[u.tag] || {}; t[u.prov] = (t[u.prov] || 0) + UNITS[u.type].aa * u.str; for (const n of (S.meta.provinces[u.prov - 1]?.adj || [])) t[n] = (t[n] || 0) + UNITS[u.type].aa * u.str * 0.5; }
   S.airCache = cache; S.aaCache = aa;
 }
 
@@ -589,7 +589,7 @@ function frontLogic(S, f, force) {
   if (!border.length) return;
   const meta = S.meta;
   // weight border provinces by enemy strength next to them
-  const weight = border.map(b => 1 + meta.provinces[b - 1].adj.reduce((s, a) => s + enemyStrengthAt(S, f.tag, a), 0) / 50);
+  const weight = border.map(b => 1 + (meta.provinces[b - 1]?.adj || []).reduce((s, a) => s + enemyStrengthAt(S, f.tag, a), 0) / 50);
   const total = weight.reduce((a, b) => a + b, 0);
   const want = border.map((b, i) => Math.max(0, Math.round(f.units.length * weight[i] / total)));
   // count present / assigned
@@ -608,7 +608,7 @@ function frontLogic(S, f, force) {
   if (!ready.length) return;
   const agg = f.aggr ?? 1.0;
   const targets = new Map();
-  for (const u of ready) for (const a of meta.provinces[u.prov - 1].adj) { if (!atWar(S, f.tag, S.provinces[a].controller) && !(S._byProv?.get(a) || []).some(o => atWar(S, f.tag, o.tag))) continue; (targets.get(a) || targets.set(a, []).get(a)).push(u); }
+  for (const u of ready) for (const a of (meta.provinces[u.prov - 1]?.adj || [])) { if (!atWar(S, f.tag, S.provinces[a].controller) && !(S._byProv?.get(a) || []).some(o => atWar(S, f.tag, o.tag))) continue; (targets.get(a) || targets.set(a, []).get(a)).push(u); }
   const used = new Set();
   const scored = [...targets.entries()].map(([t, us]) => {
     const es = enemyStrengthAt(S, f.tag, t);

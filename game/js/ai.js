@@ -90,12 +90,18 @@ function aiMilitary(S, tag) {
       let type = 'infantry';
       if (tanks < myUnits.length * 0.2 && (C.stock['Motor Parts'] || 0) >= 1 && (C.stock.Steel || 0) >= 0.25) type = 'tank';
       else if (arts < myUnits.length * 0.12 && C.treasury > 40e6) type = 'artillery';
+      else if (myUnits.filter(u => u.type === 'antiair').length < myUnits.length * 0.06 && C.treasury > 50e6 && myUnits.length > 10) type = 'antiair';
+      // tanks need Motor Parts and Steel: import them when the treasury allows
+      if (tanks < myUnits.length * 0.2 && countryPop(S, tag) > 4e6 && C.treasury > 60e6 && bal > 0) for (const [r, a] of [['Motor Parts', 1.5], ['Steel', 0.5]]) if ((C.stock[r] || 0) < 3 && !(C.trade[r] > 0)) C.trade[r] = a;
       if (recruit(S, tag, type, at, false) && type !== 'infantry') recruit(S, tag, 'infantry', at, false);
     }
   }
   // air force
   const airport = ownedProvinces(S, tag).find(p => p.airport && p.controller === tag);
-  if (airport && C.treasury > 60e6 && bal > 0 && (C.stock['Aircraft Parts'] || 0) >= 5 && C.recruits.filter(r => r.air).length < 1) recruit(S, tag, Math.random() < 0.6 ? 'fighter' : 'attacker', airport.id, true, 5);
+  const myAir = Object.values(S.air).filter(a => a.tag === tag).reduce((n, a) => n + a.count, 0); const airCap = myUnits.length * 0.4;
+  if (myAir < airCap && airport && C.treasury > 80e6 && bal > 0 && (C.stock['Aircraft Parts'] || 0) < 5 && !(C.trade['Aircraft Parts'] > 0)) C.trade['Aircraft Parts'] = 2; // import parts for the air force
+  if (C.trade['Aircraft Parts'] > 0 && myAir >= airCap) C.trade['Aircraft Parts'] = 0;
+  if (myAir < airCap && airport && C.treasury > 60e6 && bal > 0 && (C.stock['Aircraft Parts'] || 0) >= 5 && C.recruits.filter(r => r.air).length < 1) recruit(S, tag, Math.random() < 0.6 ? 'fighter' : 'attacker', airport.id, true, 5);
   // demobilise a bit in long peace with a deficit
   if (bal < 0 && (!C.atWar || C.treasury < 0)) {
     const navy = Object.values(S.fleets).filter(f => f.tag === tag && !f.path.length);
