@@ -26,12 +26,19 @@ def apply_pending():
     # an update downloaded while the game was running is moved into place on the next start
     tmp = os.path.join(DATA, 'game_new')
     if os.path.isfile(os.path.join(tmp, 'index.html')) and read_ver(tmp) > read_ver(USERGAME):
-        try:
-            old = os.path.join(DATA, 'game_old'); shutil.rmtree(old, ignore_errors=True)
-            if os.path.isdir(USERGAME): os.rename(USERGAME, old)
-            os.rename(tmp, USERGAME); shutil.rmtree(old, ignore_errors=True)
-        except Exception as e:
-            print('could not apply update yet:', e)
+        import time
+        for attempt in range(30):  # the previous window may still be closing after "Restart"
+            try:
+                old = os.path.join(DATA, 'game_old'); shutil.rmtree(old, ignore_errors=True)
+                if os.path.isdir(USERGAME): os.rename(USERGAME, old)
+                os.rename(tmp, USERGAME); shutil.rmtree(old, ignore_errors=True)
+                return
+            except Exception as e:
+                print('could not apply update yet:', e)
+                if os.path.isdir(os.path.join(DATA, 'game_old')) and not os.path.isdir(USERGAME):
+                    try: os.rename(os.path.join(DATA, 'game_old'), USERGAME)
+                    except Exception: pass
+                time.sleep(0.5)
 
 
 def game_folder():
@@ -50,8 +57,8 @@ class Api:
     def restart(self):
         exe = sys.executable
         args = [exe] if getattr(sys, 'frozen', False) else [exe, os.path.abspath(__file__)]
-        subprocess.Popen(args, close_fds=True)
-        threading.Timer(0.2, lambda: self._window.destroy()).start()
+        self._window.destroy()
+        threading.Timer(0.8, lambda: subprocess.Popen(args, close_fds=True)).start()
 
     def version(self):
         return '.'.join(map(str, read_ver(game_folder())))
