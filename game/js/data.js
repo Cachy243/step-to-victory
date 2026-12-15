@@ -27,7 +27,7 @@ export const IM = {
   Phosphate: { need: 4, mod: { artilleryAttack: 0.10 }, text: 'Artillery Attack +10%' },
   Steel: { need: 10, mod: { navalUpkeep: -0.10 }, text: 'Naval Upkeep -10%' },
   Titanium: { need: 2.85, mod: { airUpkeep: -0.10 }, text: 'Air Upkeep -10%' },
-  Tungsten: { need: 3, mod: { tankAttack: 0.10 }, text: 'Tank Attack +10%' },
+  Tungsten: { need: 3, mod: {}, text: 'No bonus (income only)' },
   Uranium: { need: 2, mod: { researchOutput: 0.05 }, text: 'Research Output +5%' },
 };
 export const IM_RATE = [0.15, 0.30, 0.525, 0.75];   // Resource Subsidization: Default, Limited, Moderate, Generous
