@@ -69,7 +69,6 @@ export function aiDaily(S, day, log) {
     aiMilitary(S, tag);
     if ((day + C.ai.next) % 15 === 0) aiDoctrines(C, C.ai.personality);
     aiWar(S, tag, log);
-    if ((day + C.ai.next) % 30 === 0) aiDiplomacy(S, tag);
     if ((C.investments || []).length && (C.last?.balance || 0) > 0) { const o = C.investments.filter(o => !o.shady || C.ai.personality === 'opportunist').find(o => !canInvest(S, tag, o) && C.treasury - o.money > 40e6); if (o) acceptInvestment(S, tag, o.id); }
     if (day % 30 === (C.ai.next * 6) % 30 && aiForm(S, tag, S.cmap, log)) S.ownerDirty = true;
   }

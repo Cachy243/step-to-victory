@@ -15,7 +15,6 @@ export const MISSIONS = [
   { id: 'leader', name: 'Cabinet Formed', desc: 'Appoint a political leader (Politics → Leaders).', check: (S, C) => (C.leaders || []).length >= 1, reward: { stability: 5 } },
   { id: 'army', name: 'Standing Army', desc: 'Have 5 more divisions than at the start (Military).', check: (S, C, t, b) => units(S, t) >= b.units + 5, reward: { mp: 150 } },
   { id: 'doctrine', name: 'Doctrine', desc: 'Adopt a land doctrine (Military → Doctrines).', check: (S, C) => (C.doc?.land || []).length > 0, reward: { mp: 100 } },
-  { id: 'ally', name: 'Friends Abroad', desc: 'Gain a new ally (Diplomacy → Propose alliance).', check: (S, C, t, b) => allyCount(S, t) > (b.allies || 0), reward: { pp: 30 } },
   { id: 'rich', name: 'Prosperity', desc: 'Grow your treasury by 50% over the starting amount.', check: (S, C, t, b) => C.treasury >= b.treasury * 1.5 + 5e6, reward: { stability: 5, pp: 20 } },
   { id: 'expand', name: 'Expansion', desc: 'Own 3 more provinces than at the start.', check: (S, C, t, b) => ownedProvinces(S, t).length >= b.provs + 3, reward: { pp: 50 } },
   { id: 'tech10', name: 'Modern State', desc: 'Research 15 technology levels in total.', check: (S, C, t, b) => techs(C) >= b.techs + 15, reward: { rp: 400 } },

@@ -126,11 +126,8 @@ function diplomacyHTML(G) {
       <div class="er"><span>Allies</span><b>${al.length ? al.slice(0, 8).map(x => G.esc(cname(G, x))).join(', ') + (al.length > 8 ? '…' : '') : 'None'}</b></div>
       ${C.overlord ? `<div class="er"><span>Puppet of</span><b>${G.esc(cname(G, C.overlord))}</b></div>` : ''}
       <div class="er"><span>Justification time</span><b>${MIL.justifyDays(S, t)} days</b></div>`;
-    if (!MIL.atWar(S, tag, t)) h += `<div class="lv"><button data-ally title="50 Political Power — the AI decides based on its personality, ideology and threats">Propose alliance</button></div>`;
     if (!MIL.atWar(S, tag, t)) h += `<div class="lv"><button data-just="Conquest" title="25 Political Power — you keep the provinces you occupy">Justify: Conquest</button><button data-just="Subjugate" title="40 Political Power — the defeated country becomes your puppet and pays you 30% of its income">Justify: Subjugate</button><button data-just="Liberation" title="40 Political Power — frees every nation they conquered (Democracies justify 90% faster)">Justify: Liberation</button></div>`;
   } else h += `<div class="note">Click a foreign province, then “Diplomacy” in its panel, to act on that country.</div>`;
-  const myAl = Object.entries(S.alliances).filter(([k, v]) => v.includes(tag));
-  h += `<h4>Your alliances</h4>` + (myAl.length ? myAl.map(([k, v]) => `<div class="er"><span>${G.esc(k.startsWith('Pact') ? 'Defensive pact' : k)}</span><b>${v.filter(x => x !== tag).slice(0, 10).map(x => G.esc(cname(G, x))).join(', ')}${v.length > 11 ? '…' : ''}</b></div>`).join('') + `<div class="lv"><button id="leave-al">Leave all alliances</button></div>` : '<div class="note">None.</div>');
   const rows = Object.keys(S.countries).filter(t => S.countries[t].alive).map(t => { const C2 = S.countries[t]; const inc = C2.last ? C2.last.income.tax + C2.last.income.market + C2.last.income.trade + C2.last.income.resources : 0; return { t, inc, pop: countryPop(S, t), pw: power(S, t), prov: ownedProvinces(S, t).length, stab: C2.stability }; });
   const score = (r) => r.inc / 1e6 * 2 + r.pop / 2e6 + r.pw / 40 + r.stab / 10;
   rows.sort((a, b) => score(b) - score(a));

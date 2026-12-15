@@ -408,7 +408,7 @@ function hasSave() { try { return !!localStorage.getItem('stv_save'); } catch (e
 $('#btn-load').onclick = () => {
   let S; try { S = JSON.parse(localStorage.getItem('stv_save')); } catch (e) { return; }
   if (!S) return;
-  G.S = S; G.player = S.player; G.time = S.time; MIL.attachMeta(S, G.meta); S.peaceOffers = S.peaceOffers || []; S.logFn = G.log; S.realTime = true; if (!S.countries[S.player].laws) initPolitics(S, Math.random);
+  G.S = S; G.player = S.player; G.time = S.time; MIL.attachMeta(S, G.meta); S.peaceOffers = S.peaceOffers || []; S.logFn = G.log; S.realTime = true; S.alliances = {}; /* alliances removed from the game */ if (!S.countries[S.player].laws) initPolitics(S, Math.random);
   for (const id in S.provinces) G.owner[id] = S.provinces[id].owner;
   G.worker.postMessage({ type: 'setTime', time: S.time });
   $('#menu').classList.add('hidden'); $('#hud').classList.remove('hidden');
